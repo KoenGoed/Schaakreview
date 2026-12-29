@@ -1,6 +1,6 @@
 import { Chess } from '../lib/chess.js';
 import { alles, haal, zetNeer, wis, inst } from './db.js';
-import { synchroniseer, REDEN } from './api.js';
+import { synchroniseer, onderweg, plak, REDEN } from './api.js';
 import { browserPool } from './engine.js';
 import { analyseer, LABELS, SLECHT, kans } from './analyse.js';
 import { uitleg, THEMAS, fig, lijn } from './uitleg.js';
@@ -28,6 +28,7 @@ async function toonPartijen(status = '') {
   nav('partijen'); const rev = new Map(rs.map(r => [r.id, r]));
   const klassen = [...new Set(ps.map(p => p.klasse))];
   const lijst = ps.filter(p => (filterK === 'alle' || p.klasse === filterK) && (filterU === 'alle' || p.uitslag === filterU)).sort((a, b) => b.eind - a.eind);
+  const ow = onderweg(ps, inst.lees('laatstGespeeld', null)), owd = ow && new Date(ow.t * 1000);
   let dag = '', html = '';
   for (const p of lijst.slice(0, aantal)) {
     const d = new Date(p.eind * 1000), dn = d.toLocaleDateString('nl-NL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -38,12 +39,29 @@ async function toonPartijen(status = '') {
       <span class="rechts">${a != null ? `<span class="score num">${nl(a)}</span>` : '<span class="pil">Review</span>'}</span></button>`;
   }
   const chip = (g, w, n, aan) => `<button class="chip ${aan ? 'aan' : ''}" aria-pressed="${aan}" data-doe="${g}" data-w="${w}">${n}</button>`;
-  app.innerHTML = `<div class="blad"><div class="kop"><h1>Partijen</h1>${icoonKnop('sync', 'ververs', 'Nieuwe partijen ophalen')}${icoonKnop('inst', 'tandwiel', 'Instellingen')}</div>
+  app.innerHTML = `<div class="blad"><div class="kop"><h1>Partijen</h1>${icoonKnop('plak', 'plus', 'Partij plakken')}${icoonKnop('sync', 'ververs', 'Nieuwe partijen ophalen')}${icoonKnop('inst', 'tandwiel', 'Instellingen')}</div>
     <div class="chips">${chip('fk', 'alle', 'Alles', filterK === 'alle')}${klassen.map(k => chip('fk', k, KLASSE[k] || k, filterK === k)).join('')}${chip('fu', 'v', 'Verloren', filterU === 'v')}${chip('fu', 'w', 'Gewonnen', filterU === 'w')}${chip('fu', 'r', 'Remise', filterU === 'r')}</div>
-    <div id="syncstatus" class="klein zacht" role="status">${esc(bezigSync ? 'Partijen ophalen…' : status)}</div>${html || `<div class="leeg">${ps.length ? 'Geen partijen met dit filter.' : bezigSync ? '' : `Nog geen partijen van ${esc(naamInst())}.<button class="knop" data-doe="sync">Partijen ophalen</button>`}</div>`}
+    <div id="syncstatus" class="klein zacht" role="status">${esc(bezigSync ? 'Partijen ophalen…' : status)}</div>${ow ? `<div class="vlak" style="margin-bottom:4px"><p>Je speelde ${dagsleutel(owd) === dagsleutel() ? '' : 'gisteren '}om ${owd.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })} nog ${KLASSE[ow.klasse].toLowerCase()}.</p><p class="zacht klein">Chess.com heeft die partij nog niet vrijgegeven. Dat kan tot 12 uur duren, daarna komt hij vanzelf binnen.</p><button class="knop stil" data-doe="plak">Nu al reviewen met PGN</button></div>` : ''}${html || `<div class="leeg">${ps.length ? 'Geen partijen met dit filter.' : bezigSync ? '' : `Nog geen partijen van ${esc(naamInst())}.<button class="knop" data-doe="sync">Partijen ophalen</button>`}</div>`}
     ${lijst.length > aantal ? '<div class="knoppen"><button class="knop stil" data-doe="meer">Meer tonen</button></div>' : ''}</div>`;
-  Object.assign(S.acties, { open: id => ga('#/partij/' + encodeURIComponent(id)), sync: () => sync(true), inst: () => ga('#/instellingen'), fk: w => { filterK = w; toonPartijen(); }, fu: w => { filterU = filterU === w ? 'alle' : w; toonPartijen(); }, meer: () => { aantal += 60; toonPartijen(); } });
+  Object.assign(S.acties, { open: id => ga('#/partij/' + encodeURIComponent(id)), plak: () => ga('#/plak'), sync: () => sync(true), inst: () => ga('#/instellingen'), fk: w => { filterK = w; toonPartijen(); }, fu: w => { filterU = filterU === w ? 'alle' : w; toonPartijen(); }, meer: () => { aantal += 60; toonPartijen(); } });
 }
+
+// ---------- Partij plakken ----------
+let gedeeld = '';
+async function toonPlak() {
+  ++S.beurt; nav(null); let kleur = null; const begin = gedeeld; gedeeld = '';
+  app.innerHTML = `<div class="blad">${kopTerug('Partij plakken')}<p>Kopieer in chess.com de PGN van je partij en plak hem hier. De PGN vind je daar bij Delen.</p><label class="zacht klein" for="pgn">PGN</label><textarea id="pgn" rows="7" autocapitalize="off" autocomplete="off" spellcheck="false">${esc(begin)}</textarea><div id="pf" role="status" style="margin-top:10px"></div><div class="knoppen">${window.Telefoon?.klembord ? '<button class="knop stil" data-doe="klembord">Plakken</button>' : ''}<button class="knop" data-doe="voegtoe">Review partij</button></div></div>`;
+  const voeg = async () => {
+    try {
+      const l = await plak($('#pgn').value, naamInst(), kleur);
+      if (l.length === 1) { history.replaceState(null, '', '#/partij/' + encodeURIComponent(l[0].id)); toonRoute(); } else { meld(`${l.length} partijen toegevoegd`); ga('#/partijen'); }
+    } catch (e) { $('#pf').innerHTML = `<p class="mis">${esc(e.message)}</p>${e.kleurNodig ? '<div class="knoppen"><button class="knop stil" data-doe="kleur" data-w="w">Wit</button><button class="knop stil" data-doe="kleur" data-w="b">Zwart</button></div>' : ''}`; }
+  };
+  Object.assign(S.acties, { terug: () => history.length > 1 ? history.back() : ga('#/partijen'), voegtoe: voeg, kleur: w => { kleur = w; voeg(); }, klembord: () => { const t = Telefoon.klembord(); if (!t) return meld('Het klembord is leeg'); $('#pgn').value = t; voeg(); } });
+  if (begin) voeg();
+}
+const kopTerug = t => `<div class="kop">${icoonKnop('terug', 'terug', 'Terug')}<h1 class="een">${t}</h1></div>`;
+window.haalGedeeld = () => { const t = window.Telefoon?.gedeeld?.(); if (!t) return false; gedeeld = t; if (location.hash === '#/plak') toonRoute(); else ga('#/plak'); return true; };
 
 // ---------- Analyse ----------
 async function maakReview(p, voortgang, stop) {
@@ -276,11 +294,11 @@ async function toonInstellingen() {
 function toonRoute() {
   while (S.opruimen.length) S.opruimen.pop()(); S.acties = { nav: r => ga('#/' + r) }; scrollTo(0, 0);
   const d = location.hash.slice(2).split('/').map(decodeURIComponent);
-  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
+  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, plak: toonPlak, toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
   return Promise.resolve(f()).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
 }
 addEventListener('hashchange', toonRoute);
 window.terugknop = () => { if (/^(#\/(partijen)?)?$/.test(location.hash)) return false; history.length > 1 ? history.back() : ga('#/partijen'); return true; };
 window.meldingGeweigerd = () => { inst.zet('herinnering', { ...inst.lees('herinnering', { tijd: '19:00' }), aan: false }); meld('Meldingen staan uit voor deze app'); if (location.hash === '#/instellingen') toonInstellingen(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(false); });
-await toonRoute(); sync(false);
+await toonRoute(); sync(false); window.haalGedeeld();

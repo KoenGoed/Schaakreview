@@ -32,7 +32,10 @@ try {
   }
   const lb = await tot("document.querySelectorAll('#uit .uitkop').length===2", 60); zeg('Uitleg bij zetten: ' + (await js("return [...document.querySelectorAll('#uit .uitkop')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')")), lb); foto('4-uitspelen');
   sh('adb shell input keyevent 4'); await slaap(1500); zeg('Terugknop: ' + await js("return location.hash.split('/')[1]"), await js("return location.hash.startsWith('#/partij/')"));
-  await naar('#/toets'); await tot("document.querySelector('[data-doe=start]')", 10); await klik('[data-doe=start]'); await slaap(1500); foto('8-toets'); zeg('Tijdtoets loopt door: ' + await tot("document.querySelector('.groot')", 150), await js("return !!document.querySelector('.groot')")); foto('9-uitslag');
+  // partij delen vanuit een andere app
+  sh(`adb shell "am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5 5. Nxf7 Qxg2 6. Rf1 Qxe4+ 7. Be2 Nf3# 0-1' nl.koen.schaakreview"`);
+  const vr = await tot("document.querySelector('[data-doe=kleur]')", 15); if (vr) await klik('[data-doe=kleur][data-w=w]'); zeg('Gedeelde PGN gereviewd', vr && await tot("location.hash.startsWith('#/partij/pgn-')&&document.querySelector('.seg')", 90)); foto('a-gedeeld');
+  await naar('#/partijen'); await slaap(1000); await naar('#/toets'); await tot("document.querySelector('[data-doe=start]')", 10); await klik('[data-doe=start]'); await slaap(1500); foto('8-toets'); zeg('Tijdtoets loopt door: ' + await tot("document.querySelector('.groot')", 150), await js("return !!document.querySelector('.groot')")); foto('9-uitslag');
   await naar('#/openingen'); zeg('Openingen: ' + await tot("document.querySelector('[data-doe=kies]')", 90), await js("return !!document.querySelector('[data-doe=kies]')")); await klik('[data-doe=kies]'); await tot("document.querySelector('[data-doe=toon]')", 20); foto('5-opening');
   await naar('#/statistieken'); await tot("document.querySelector('.groot')", 30); await slaap(500); foto('6-statistieken');
   await naar('#/oefenen'); await tot("document.querySelector('[data-doe=dag]')", 10); foto('7-oefenen');

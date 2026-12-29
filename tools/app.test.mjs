@@ -80,3 +80,22 @@ test('tijdtoets: opbouw en tijden', () => {
   for (const tempo in L.TEMPOS) assert.ok(L.tijdVoor(t[0], tempo) < L.tijdVoor(t[9], tempo));
   assert.ok(L.beterDan({ goed: 8, tijd: 3 }, { goed: 8, tijd: 4 })); assert.ok(!L.beterDan({ goed: 7, tijd: 1 }, { goed: 8, tijd: 4 }));
 });
+
+const A = await import('../app/src/main/assets/www/js/api.js');
+const PGN = `[Event "Live Chess"]\n[Site "Chess.com"]\n[Date "2026.12.29"]\n[White "Ander"]\n[Black "KoenGoed"]\n[Result "0-1"]\n[UTCDate "2026.12.29"]\n[UTCTime "19:00:40"]\n[WhiteElo "701"]\n[BlackElo "688"]\n[TimeControl "60"]\n[EndTime "19:02:11 GMT+0000"]\n[Termination "KoenGoed won by resignation"]\n[Link "https://www.chess.com/game/live/123456789"]\n\n1. e4 {[%clk 0:00:59.9]} 1... e5 {[%clk 0:00:59.1]} 2. Nf3 Nc6 3. Bc4 Bc5 0-1`;
+test('geplakte PGN', () => {
+  const nu = Date.UTC(2026, 11, 29, 20), p = A.vanPgn(PGN, 'koengoed', null, nu);
+  assert.deepEqual([p.kleur, p.uitslag, p.reden, p.klasse, p.teg.naam, p.teg.rating, p.eind, p.id], ['b', 'w', 'resigned', 'bullet', 'Ander', 701, Date.UTC(2026, 11, 29, 19, 2, 11) / 1000, 'pgn-123456789']);
+  assert.match(p.opening, /Italian Game/);
+  assert.throws(() => A.vanPgn('1. e4 e5 2. Nf3 1-0', 'KoenGoed'), e => e.kleurNodig === true);
+  assert.equal(A.vanPgn('1. e4 e5 2. Nf3 1-0', 'KoenGoed', 'b').uitslag, 'v');
+  assert.throws(() => A.vanPgn('https://www.chess.com/game/live/123456789', 'KoenGoed'), /alleen een link/);
+  assert.throws(() => A.vanPgn('hallo daar', 'KoenGoed'), /geen/); assert.throws(() => A.vanPgn('1. e4 e5', 'x', 'w'), /niet afgelopen/);
+  assert.equal(A.splits(PGN + '\n\n' + PGN).length, 2);
+  assert.ok(A.zelfde(p, { url: 'https://www.chess.com/game/live/123456789', pgn: '' })); assert.ok(A.zelfde({ ...p, url: '' }, { ...p, url: 'https://www.chess.com/game/live/123456789' }));
+});
+test('melding over partijen die nog onderweg zijn', () => {
+  const nu = 1e9, p = { klasse: 'bullet', eind: nu - 7000 };
+  assert.deepEqual(A.onderweg([p], { bullet: nu - 100, rapid: nu - 9e6 }, nu), { klasse: 'bullet', t: nu - 100 });
+  assert.equal(A.onderweg([{ ...p, eind: nu - 110 }], { bullet: nu - 100 }, nu), null); assert.equal(A.onderweg([p], null, nu), null);
+});

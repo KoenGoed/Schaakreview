@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
 
     private lateinit var web: WebView
     private var downloadId = -1L
+    @Volatile private var gedeeldeTekst: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Telefoon(), "Telefoon")
         web.webViewClient = Lader()
         setContentView(web)
+        if (savedInstanceState == null) onthoudGedeeld(intent)
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START + scherm(intent))
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
@@ -68,9 +71,16 @@ class MainActivity : Activity() {
     /** Een tik op de melding opent meteen het oefenscherm. */
     private fun scherm(i: Intent?) = if (i?.getStringExtra("scherm") == "oefenen") "#/oefenen" else ""
 
+    /** Tekst die vanuit een andere app met Schaakreview is gedeeld. */
+    private fun onthoudGedeeld(i: Intent?) {
+        if (i?.action == Intent.ACTION_SEND) gedeeldeTekst = i.getStringExtra(Intent.EXTRA_TEXT)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (scherm(intent).isNotEmpty()) web.evaluateJavascript("location.hash='#/oefenen'", null)
+        onthoudGedeeld(intent)
+        if (gedeeldeTekst != null) web.evaluateJavascript("window.haalGedeeld && haalGedeeld()", null)
+        else if (scherm(intent).isNotEmpty()) web.evaluateJavascript("location.hash='#/oefenen'", null)
     }
 
     override fun onRequestPermissionsResult(code: Int, namen: Array<out String>, uitslag: IntArray) {
@@ -113,6 +123,15 @@ class MainActivity : Activity() {
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
         }
+
+        @JavascriptInterface
+        fun gedeeld(): String = (gedeeldeTekst ?: "").also { gedeeldeTekst = null }
+
+        @JavascriptInterface
+        fun klembord(): String = try {
+            getSystemService(ClipboardManager::class.java).primaryClip
+                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
+        } catch (e: Exception) { "" }
 
         @JavascriptInterface
         fun trainingKlaar(dag: String) = Herinnering.klaar(this@MainActivity, dag)
