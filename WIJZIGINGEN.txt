@@ -1,7 +1,3 @@
-Eerste versie, met alles erin:
-- Je chess.com-partijen, met review en uitleg per zet
-- Oefenen met je eigen fouten; foute oefeningen komen terug
-- Training van vandaag, met reeks en herinnering (zet je aan bij Instellingen)
-- Openingstrainer
-- Uitspelen tegen Stockfish
-- Tijdgebruik, ratinggrafiek en weekoverzicht
+- Nieuw: Tijdtoets bij Oefenen. 10 opgaven tegen de klok, op bullet-, blitz- of rustig tempo
+- Uitspelen: elke zet krijgt nu een label (Briljant, Blunder enzovoort) met uitleg waarom, en wat beter was
+- Briljant wordt alleen nog gegeven bij een echt offer

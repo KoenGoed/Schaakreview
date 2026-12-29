@@ -30,7 +30,7 @@ export function kans(s) {
 }
 
 /** Beoordeling van een eindstand zonder engine, of null. */
-function eindstand(c) {
+export function eindstand(c) {
   if (c.isCheckmate()) return { lijnen: [{ mate: 0, pv: [] }] };
   if (c.isStalemate() || c.isInsufficientMaterial()) return { lijnen: [{ cp: 0, pv: [] }] };
   return null;
@@ -61,6 +61,12 @@ export function hangend(c) {
   return best;
 }
 
+/** Kon de tegenstander dit stuk vóór de zet ook al winnen? */
+function hingAl(fen, veld) {
+  const d = fen.split(' '); d[1] = d[1] === 'w' ? 'b' : 'w'; d[3] = '-';
+  try { return see(new Chess(d.join(' ')), veld) >= 2; } catch { return true; }
+}
+
 export function leesPartij(pgn) {
   const c = new Chess();
   c.loadPgn(pgn);
@@ -74,7 +80,10 @@ export function leesPartij(pgn) {
 
 const niveau = v => v < 0.02 ? 'uitstekend' : v < 0.05 ? 'goed' : v < 0.10 ? 'onnauwkeurig' : v < 0.20 ? 'fout' : 'blunder';
 
-function fase(fen, ply) {
+/** Aantal halve zetten vanaf het begin van de partij, volgens de stelling zelf. */
+export const plyVan = fen => { const d = fen.split(' '); return (+d[5] - 1) * 2 + (d[1] === 'b' ? 1 : 0); };
+function fase(fen) {
+  const ply = plyVan(fen);
   const stukken = (fen.split(' ')[0].match(/[nbrq]/gi) || []).length;
   return stukken <= 6 ? 'eindspel' : ply < 20 ? 'opening' : 'middenspel';
 }
@@ -116,7 +125,7 @@ export function beoordeel(partij, evals) {
     let verlies = isBest ? 0 : Math.max(0, voor - na);
     const wettig = c.moves().length;
     const vorig = uit[i - 1];
-    const gratis = z.geslagen ? see(c, z.naar) : 0;
+    const gratis = z.geslagen ? see(c, z.naar) : 0, fenVoor = c.fen();
     c.move({ from: z.van, to: z.naar, promotion: z.uci[4] });
     const naam = opening(z.fen);
     if (naam) openingNaam = naam;
@@ -131,13 +140,14 @@ export function beoordeel(partij, evals) {
       const terugslaan = z.geslagen && i && zetten[i - 1].geslagen && zetten[i - 1].naar === z.naar;
       if (verlies < 0.02 && l2 && !c.isCheckmate()) {
         const h = hangend(c);
-        const offer = h && z.stuk !== 'p' && h.winst - (z.geslagen ? WAARDE[z.geslagen] : 0) >= 2;
+        // Een stuk dat al aangevallen stond en blijft hangen is geen offer.
+        const offer = h && z.stuk !== 'p' && (h.veld === z.naar || !hingAl(fenVoor, h.veld)) && h.winst - (z.geslagen ? WAARDE[z.geslagen] : 0) >= 2;
         if (offer && na >= 0.5 && kans(l2) < 0.97 && !uit.some((u, j) => j === i - 2 && u.label === 'briljant')) label = 'briljant';
         else if (isBest && gat >= 0.10 && !terugslaan && gratis < 3) label = 'sterk';
       }
       if (verlies >= 0.10 && vorig && vorig.verlies >= 0.10 && na >= 0.35) label = 'gemist';
     }
-    uit.push({ ...z, label, verlies: Math.round(verlies * 1e4) / 1e4, best, fase: fase(i ? zetten[i - 1].fen : partij.start, i) });
+    uit.push({ ...z, label, verlies: Math.round(verlies * 1e4) / 1e4, best, fase: fase(i ? zetten[i - 1].fen : partij.start) });
   }
   const telling = { w: {}, b: {} };
   uit.forEach(z => { telling[z.kleur][z.label] = (telling[z.kleur][z.label] || 0) + 1; });

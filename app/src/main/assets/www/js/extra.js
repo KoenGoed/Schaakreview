@@ -2,10 +2,10 @@
 import { Chess } from '../lib/chess.js';
 import { alles, haal, zetNeer, inst } from './db.js';
 import { browserPool } from './engine.js';
-import { kans, opening } from './analyse.js';
-import { fig } from './uitleg.js';
+import { opening, beoordeel, eindstand, LABELS } from './analyse.js';
+import { fig, uitleg } from './uitleg.js';
 import { theorie, theorieZetten, openingLijst, boom, weekStart, week, vergelijk } from './logica.js';
-import { $, app, esc, nl, KLASSE, icoonKnop, ic as icoon, meld, S, ga, nav, beurtVan, pijl, doelen, maakBord } from './ui.js';
+import { $, app, esc, nl, KLASSE, icoonKnop, ic as icoon, meld, S, ga, nav, beurtVan, pijl, vorm, lab, evalTekst, diepte, doelen, maakBord } from './ui.js';
 
 const terug = naar => () => history.length > 1 ? history.back() : ga(naar);
 const kop = (t, rechts = '') => `<div class="kop">${icoonKnop('terug', 'terug', 'Terug')}<h1 class="een">${t}</h1>${rechts}</div>`;
@@ -97,42 +97,69 @@ export async function toonSpel(id, ply) {
   const [p, r] = await Promise.all([haal('partijen', id), haal('reviews', id)]); if (mij !== S.beurt) return;
   if (!p || !r) { app.innerHTML = '<div class="blad leeg">Deze partij is niet gevonden.</div>'; return; }
   const begin = ply ? r.zetten[ply - 1].fen : r.start, ik = p.kleur, kant = ik === 'w' ? 'white' : 'black';
-  let c = new Chess(begin), niveau = inst.lees('niveau', 2), denkt = false, ronde = 0, klaar = false;
+  let c, zetten, evals, niveau = inst.lees('niveau', 2), denkt = false, ronde = 0, klaar = false, kijkt = false, laatst = null;
   S.opruimen.push(() => { ronde++; browserPool().then(x => x.leeg()).catch(() => {}); });
-  app.innerHTML = `<div class="blad smal">${kop('Uitspelen')}</div><div class="bordrij"><div class="meter ${kant === 'black' ? 'om' : ''}"><i id="mt"></i></div><div class="bord"><div id="b"></div></div></div><div class="uit"><div id="uit" aria-live="polite" style="min-height:62px"></div><div class="knoppen"><button class="knop stil" data-doe="terugzet">Zet terug</button><button class="knop stil" data-doe="opnieuw">Opnieuw</button></div><h2>Niveau van Stockfish</h2><div class="niveau" id="nv"></div></div>`;
+  app.innerHTML = `<div class="blad smal">${kop('Uitspelen')}</div><div class="bordrij"><div class="meter ${kant === 'black' ? 'om' : ''}"><i id="mt"></i></div><div class="bord"><div id="b"></div></div></div><div class="uit"><div id="st" aria-live="polite" style="min-height:34px"></div><div id="uit" aria-live="polite"></div><div class="knoppen"><button class="knop stil" data-doe="terugzet">Zet terug</button><button class="knop stil" data-doe="opnieuw">Opnieuw</button></div><h2>Niveau van Stockfish</h2><div class="niveau" id="nv"></div></div>`;
   const bord = maakBord($('#b'), { orientation: kant, fen: begin, movable: { free: false, color: undefined, showDests: true, events: { after: speel } }, premovable: { enabled: false } });
-  const zeg = h => { if ($('#uit')) $('#uit').innerHTML = h; };
-  const stand = lm => { const mijn = c.turn() === ik && !denkt && !klaar; bord.set({ fen: c.fen(), turnColor: beurtVan(c.fen()), lastMove: lm, check: c.isCheck(), movable: { color: mijn ? kant : undefined, dests: mijn ? doelen(c) : new Map() } }); };
+  const status = h => { if ($('#st')) $('#st').innerHTML = h; };
+  const stand = () => { if (kijkt) return; const z = zetten.at(-1), mijn = c.turn() === ik && !denkt && !klaar && !kijkt; bord.set({ fen: c.fen(), turnColor: beurtVan(c.fen()), lastMove: z ? [z.van, z.naar] : undefined, check: c.isCheck(), movable: { color: mijn ? kant : undefined, dests: mijn ? doelen(c) : new Map() } }); };
   const knoppen = () => { $('#nv').innerHTML = NIVEAUS.map(([n], i) => `<button class="chip ${i === niveau ? 'aan' : ''}" aria-pressed="${i === niveau}" data-doe="nivo" data-w="${i}" aria-label="${n}">${i + 1}</button>`).join(''); };
-  const beginK = kans(r.evals[ply].lijnen[0]), mijnBegin = begin.split(' ')[1] === ik ? beginK : 1 - beginK;
   const oordeel = k => k > 0.85 ? 'Je staat gewonnen.' : k > 0.62 ? 'Je staat beter.' : k > 0.38 ? 'De stelling is ongeveer gelijk.' : k > 0.15 ? 'Je staat minder.' : 'Je staat verloren.';
+  function voegToe(m) {
+    zetten.push({ san: m.san, uci: uciVan(m), van: m.from, naar: m.to, stuk: m.piece, geslagen: m.captured || null, kleur: m.color, fen: m.after, klok: null });
+    const e = (async () => eindstand(new Chess(m.after)) || (await browserPool()).eval(m.after, { nodes: Math.min(diepte(), 150000), multipv: 2 }))(); e.catch(() => {}); evals.push(e);
+  }
+  /** Beoordeelt alles tot nu toe, zodat ook gemiste kansen en offers kloppen, en toont jouw laatste zet en die van Stockfish. */
+  async function beoordeelNu(nr) {
+    const n = zetten.length, e = await Promise.all(evals.slice(0, n + 1)); if (nr !== ronde || n !== zetten.length) return;
+    laatst = beoordeel({ start: begin, zetten }, e); toonKaarten();
+  }
+  function kaart(i) {
+    const z = laatst.zetten[i], u = uitleg(laatst, i, ik), mijn = z.kleur === ik;
+    return `<div class="beter"><p class="zacht klein" style="margin-bottom:4px">${mijn ? 'Jouw zet' : 'Zet van Stockfish'}</p><div class="uitkop">${lab(z.label)}<span>${fig(z.san)} <span class="zacht" style="font-weight:400">${LABELS[z.label].naam}</span></span><span class="num">${evalTekst(laatst.evals[i + 1], z.fen.split(' ')[1] === 'w')}</span></div>${u.tekst.map(x => `<p>${esc(x)}</p>`).join('')}${u.beter ? `<p><b>Beter was</b> ${esc(u.beter.tekst)}</p><p class="zacht klein">${esc(u.beter.lijn)}</p>${mijn ? `<button class="knop stil" data-doe="kijk" data-w="${i}">Laat zien op het bord</button>` : ''}` : ''}</div>`;
+  }
+  function toonKaarten() {
+    if (!laatst || !$('#uit') || kijkt) return; const n = laatst.zetten.length, z = laatst.zetten;
+    const mijn = z.findLastIndex(x => x.kleur === ik), sf = z.findLastIndex(x => x.kleur !== ik);
+    const k = laatst.witKans[n], m = ik === 'w' ? k : 1 - k; $('#mt').style.height = k * 100 + '%';
+    const slot = klaar && laatst.nauwkeurig[ik] != null && z.filter(x => x.kleur === ik).length >= 5 ? `<p>Je nauwkeurigheid vanaf deze stelling was <b class="num">${nl(laatst.nauwkeurig[ik])}</b>.</p>` : '';
+    $('#uit').innerHTML = (klaar ? slot : `<p class="zacht">${oordeel(m)}</p>`) + (mijn >= 0 ? kaart(mijn) : '') + (sf > mijn && sf >= 0 ? kaart(sf) : '');
+    const bij = [mijn, sf > mijn ? sf : -1].filter(i => i >= 0); bord.setAutoShapes(bij.filter((i, j) => !bij.slice(j + 1).some(x => z[x].naar === z[i].naar)).map(i => vorm(z[i].naar, z[i].label)));
+  }
   function afgelopen() {
     if (!c.isGameOver()) return false; klaar = true; stand();
     const mat = c.isCheckmate(), win = mat && c.turn() !== ik;
-    zeg(`<p style="font-size:18px" class="${win ? 'goed' : mat ? 'mis' : ''}"><b>${win ? 'Schaakmat, je wint!' : mat ? 'Schaakmat, Stockfish wint.' : c.isStalemate() ? 'Remise door pat.' : 'Remise.'}</b></p>${win ? '<p class="zacht">Probeer het ook eens op een hoger niveau.</p>' : ''}`);
-    $('#mt').style.height = (mat ? (c.turn() === 'w' ? 0 : 100) : 50) + '%'; return true;
-  }
-  async function meet(nr) {
-    const fen = c.fen(), e = await (await browserPool()).eval(fen, { nodes: 60000, multipv: 1 }); if (nr !== ronde || c.fen() !== fen) return null;
-    const k = kans(e.lijnen[0]), wit = c.turn() === 'w' ? k : 1 - k; $('#mt').style.height = wit * 100 + '%'; return ik === 'w' ? wit : 1 - wit;
+    status(`<p style="font-size:18px" class="${win ? 'goed' : mat ? 'mis' : ''}"><b>${win ? 'Schaakmat, je wint!' : mat ? 'Schaakmat, Stockfish wint.' : c.isStalemate() ? 'Remise door pat.' : 'Remise.'}</b></p>`);
+    return true;
   }
   async function beurt() {
-    const nr = ++ronde; if (afgelopen()) return;
+    const nr = ++ronde;
     try {
+      if (afgelopen()) return await beoordeelNu(nr);
       if (c.turn() !== ik) {
-        denkt = true; stand(laatste()); zeg('<p class="zacht">Stockfish denkt na…</p>');
-        const [, vaardig, nodes] = NIVEAUS[niveau], [e] = await Promise.all([(await browserPool()).eval(c.fen(), { nodes, multipv: 1, niveau: vaardig }), wacht(500)]); if (nr !== ronde) return;
-        denkt = false; const u = e.zet, m = zetIn(c, u.slice(0, 2), u.slice(2, 4), u[4]); stand([m.from, m.to]); if (afgelopen()) return;
-        zeg(`<p style="font-size:18px"><b>Stockfish speelt ${fig(m.san)}.</b> Jij bent aan zet.</p>`);
-      } else { stand(laatste()); zeg('<p style="font-size:18px"><b>Jij bent aan zet.</b></p>'); }
-      const k = await meet(nr); if (k != null && nr === ronde) $('#uit').insertAdjacentHTML('beforeend', `<p class="zacht">${oordeel(k)}${c.history().length > 3 && Math.abs(k - mijnBegin) > 0.12 ? (k > mijnBegin ? ' Dat is beter dan aan het begin.' : ' Dat is minder dan aan het begin.') : ''}</p>`);
-    } catch (e) { if (nr === ronde && e.message !== 'gestopt') { denkt = false; zeg(`<p>${esc(e.message)}</p>`); } }
+        denkt = true; stand(); status('<p class="zacht">Stockfish denkt na…</p>');
+        const eerst = zetten.length ? beoordeelNu(nr) : null, [, vaardig, nodes] = NIVEAUS[niveau];
+        const [e] = await Promise.all([(await browserPool()).eval(c.fen(), { nodes, multipv: 1, niveau: vaardig }), wacht(500)]); await eerst; if (nr !== ronde) return;
+        denkt = false; const u = e.zet, m = zetIn(c, u.slice(0, 2), u.slice(2, 4), u[4]); voegToe(m); stand();
+        if (afgelopen()) return await beoordeelNu(nr);
+        status(`<p style="font-size:18px"><b>Stockfish speelt ${fig(m.san)}.</b> Jij bent aan zet.</p>`);
+      } else { stand(); status('<p style="font-size:18px"><b>Jij bent aan zet.</b></p>'); }
+      await beoordeelNu(nr);
+    } catch (e) { if (nr === ronde && e.message !== 'gestopt') { denkt = false; status(`<p>${esc(e.message)}</p>`); } }
   }
-  const laatste = () => { const m = c.history({ verbose: true }).at(-1); return m ? [m.from, m.to] : undefined; };
-  function speel(van, naar) { zetIn(c, van, naar); stand([van, naar]); beurt(); }
-  Object.assign(S.acties, { terugzet: () => { if (!c.history().length) return meld('Je staat al aan het begin'); denkt = klaar = false; c.undo(); if (c.turn() !== ik && c.history().length) c.undo(); beurt(); },
-    opnieuw: () => { denkt = klaar = false; c = new Chess(begin); beurt(); }, nivo: w => { niveau = +w; inst.zet('niveau', niveau); knoppen(); meld('Niveau ' + (niveau + 1) + ': ' + NIVEAUS[niveau][0]); } });
-  knoppen(); beurt();
+  function speel(van, naar) { laatst = null; bord.setAutoShapes([]); voegToe(zetIn(c, van, naar)); $('#uit').innerHTML = '<p class="zacht">Je zet beoordelen…</p>'; stand(); beurt(); }
+  const kijkUit = () => { kijkt = false; toonKaarten(); };
+  function opnieuw() { denkt = klaar = kijkt = false; laatst = null; c = new Chess(begin); zetten = []; evals = [r.evals[ply]]; bord.setAutoShapes([]); $('#uit').innerHTML = ''; beurt(); }
+  Object.assign(S.acties, { opnieuw,
+    terugzet: () => { if (!zetten.length) return meld('Je staat al aan het begin'); denkt = klaar = kijkt = false; laatst = null; bord.setAutoShapes([]); $('#uit').innerHTML = ''; do { c.undo(); zetten.pop(); evals.pop(); } while (zetten.length && c.turn() !== ik); beurt(); },
+    kijk: w => {
+      if (kijkt) { kijkUit(); return stand(); }
+      const i = +w, z = laatst.zetten[i], fen = i ? laatst.zetten[i - 1].fen : begin; kijkt = true; scrollTo(0, 0);
+      bord.set({ fen, turnColor: beurtVan(fen), lastMove: undefined, check: false, movable: { color: undefined, dests: new Map() } }); bord.setAutoShapes([pijl(z.uci, 'red'), pijl(z.best)]);
+      $('#uit').innerHTML = `<p>Rood is jouw zet, groen is de betere zet.</p><button class="knop" data-doe="kijk">Terug naar de partij</button>`;
+    },
+    nivo: w => { niveau = +w; inst.zet('niveau', niveau); knoppen(); meld('Niveau ' + (niveau + 1) + ': ' + NIVEAUS[niveau][0]); } });
+  knoppen(); opnieuw();
 }
 
 // ---------- Weekoverzicht ----------

@@ -20,8 +20,19 @@ try {
   const t = Date.now(); await js("const {alles}=await import('/js/db.js');const p=(await alles('partijen')).sort((a,b)=>b.pgn.length-a.pgn.length);location.hash='#/partij/'+encodeURIComponent(p[Math.floor(p.length/2)].id)");
   zeg(`Review klaar in ${await tot("document.querySelector('.seg')", 300) ? Math.round((Date.now() - t) / 1000) + ' s' : 'NIET: ' + await js("return document.querySelector('#app').innerText.slice(0,200)")}`, await js("return !!document.querySelector('.seg')")); await slaap(500); foto('2-overzicht');
   await klik('[data-w=zetten]'); await klik('[data-doe=volgfout]'); await slaap(700); foto('3-zet');
-  await js("(document.querySelector('[data-doe=spel]')).click()"); const s = await tot("/Jij bent aan zet/.test(document.querySelector('#uit')?.innerText)", 40); zeg('Uitspelen werkt', s); foto('4-uitspelen');
+  await js("(document.querySelector('[data-doe=spel]')).click()"); const s = await tot("/Jij bent aan zet/.test(document.querySelector('#uit')?.innerText)", 40); zeg('Uitspelen werkt', s);
+  await js("document.querySelector('[data-doe=nivo][data-w=\"0\"]').click()"); await slaap(1500);
+  // tik een zet op het bord: zoek een eigen stuk met zetten
+  for (let i = 0; i < 40 && !(await js("return !!document.querySelector('#uit .uitkop')")); i++) {
+    const v = await js(`const st=[...document.querySelectorAll('cg-board piece')],r=document.querySelector('cg-board').getBoundingClientRect(),e=st[${i}%st.length].getBoundingClientRect(),d=devicePixelRatio;return [(e.left+e.width/2)*d,(e.top+e.height/2)*d]`);
+    const boven = await js('return (screen.height-innerHeight)*devicePixelRatio'); const top = Math.min(boven, 63);
+    sh(`adb shell input tap ${Math.round(v[0])} ${Math.round(v[1] + top)}`); await slaap(300);
+    const w = await js("const e=document.querySelector('cg-board square.move-dest');if(!e)return null;const b=e.getBoundingClientRect(),d=devicePixelRatio;return [(b.left+b.width/2)*d,(b.top+b.height/2)*d]");
+    if (w) { sh(`adb shell input tap ${Math.round(w[0])} ${Math.round(w[1] + top)}`); await slaap(1500); }
+  }
+  const lb = await tot("document.querySelectorAll('#uit .uitkop').length===2", 60); zeg('Uitleg bij zetten: ' + (await js("return [...document.querySelectorAll('#uit .uitkop')].map(e=>e.innerText.replace(/\\s+/g,' ')).join(' | ')")), lb); foto('4-uitspelen');
   sh('adb shell input keyevent 4'); await slaap(1500); zeg('Terugknop: ' + await js("return location.hash.split('/')[1]"), await js("return location.hash.startsWith('#/partij/')"));
+  await naar('#/toets'); await tot("document.querySelector('[data-doe=start]')", 10); await klik('[data-doe=start]'); await slaap(1500); foto('8-toets'); zeg('Tijdtoets loopt door: ' + await tot("document.querySelector('.groot')", 150), await js("return !!document.querySelector('.groot')")); foto('9-uitslag');
   await naar('#/openingen'); zeg('Openingen: ' + await tot("document.querySelector('[data-doe=kies]')", 90), await js("return !!document.querySelector('[data-doe=kies]')")); await klik('[data-doe=kies]'); await tot("document.querySelector('[data-doe=toon]')", 20); foto('5-opening');
   await naar('#/statistieken'); await tot("document.querySelector('.groot')", 30); await slaap(500); foto('6-statistieken');
   await naar('#/oefenen'); await tot("document.querySelector('[data-doe=dag]')", 10); foto('7-oefenen');

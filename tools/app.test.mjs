@@ -15,6 +15,15 @@ test('review van een bekende partij', async () => {
     assert.match(uitleg(r, 12, 'w').tekst[0], /schaakmat/);
   } finally { pool.stop(); }
 });
+test('briljant alleen bij een echt offer', async () => {
+  const pool = nodePool(1);
+  try {
+    const opera = await analyseer('1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0', pool);
+    assert.equal(opera.zetten[30].label, 'briljant');
+    const vork = await analyseer('1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. Ng5 h6 5. Nxf7 Qe7 6. Nxh8 d5 1-0', pool);
+    assert.notEqual(vork.zetten[9].label, 'briljant');   // dame vlucht, toren hing al
+  } finally { pool.stop(); }
+});
 test('motieven', () => {
   assert.equal(motief('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1', 'd5c7').soort, 'vork');
   assert.equal(motief('4k3/4p3/8/8/8/8/3B4/4K3 w - - 0 1', 'd2c3'), null);
@@ -63,4 +72,11 @@ test('week loopt van maandag tot en met zondag', () => {
   const p = (d, u, rating) => ({ id: '' + d + u, eind: +new Date(2026, 11, d, 12) / 1000, uitslag: u, klasse: 'rapid', kleur: 'w', ik: { rating } });
   const ps = [p(21, 'v', 800), p(22, 'v', 792), p(23, 'w', 800), p(28, 'w', 808), p(29, 'w', 816), p(30, 'w', 824)], n = L.week(ps, new Map(), new Date(2026, 11, 28)), v = L.week(ps, new Map(), new Date(2026, 11, 21));
   assert.deepEqual([n.n, n.rating.rapid.van, n.rating.rapid.naar], [3, 800, 824]); assert.equal(L.vergelijk(n, v).beter.length, 2);
+});
+test('tijdtoets: opbouw en tijden', () => {
+  const s = JSON.parse(readFileSync(new URL('../app/src/main/assets/www/data/oefeningen.json', import.meta.url))).map(o => ({ ...o, id: 'o:' + o.f }));
+  const t = L.toetsSet([], s, {}); assert.equal(t.length, 10); assert.equal(new Set(t).size, 10);
+  const z = t.map(L.zwaarte); assert.deepEqual(z, [...z].sort()); assert.deepEqual([0, 1, 2].map(k => z.filter(x => x === k).length), [4, 3, 3]);
+  for (const tempo in L.TEMPOS) assert.ok(L.tijdVoor(t[0], tempo) < L.tijdVoor(t[9], tempo));
+  assert.ok(L.beterDan({ goed: 8, tijd: 3 }, { goed: 8, tijd: 4 })); assert.ok(!L.beterDan({ goed: 7, tijd: 1 }, { goed: 8, tijd: 4 }));
 });

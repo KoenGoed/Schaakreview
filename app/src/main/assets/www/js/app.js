@@ -6,6 +6,7 @@ import { analyseer, LABELS, SLECHT, kans } from './analyse.js';
 import { uitleg, THEMAS, fig, lijn } from './uitleg.js';
 import { eigenFouten, bereken } from './stats.js';
 import { verwerk, isKlaar, isBeurt, dagset, dagsleutel, reeksNu, reeksKlaar, tijden, TEMPO, tijdStat, ECHT_FOUT } from './logica.js';
+import { toonToets } from './toets.js';
 import { toonOpeningen, toonTrainer, toonSpel, toonWeek, metTheorie, grafiek, grafiekKlik } from './extra.js';
 
 import { $, esc, nl, KLASSE, I, ic, icoonKnop, lab, naamInst, diepte, wakker, meld, S, ga, nav, evalTekst, beurtVan, vorm, pijl, doelen, maakBord, app } from './ui.js';
@@ -151,10 +152,10 @@ async function toonOefenen() {
   const dag = dagTraining(eigen, s, g), reeks = reeksNu(inst.lees('reeks', null)), over = dag.ids.length - dag.af.length;
   const rijen = Object.keys(THEMAS).map(t => ({ t, e: eigen.filter(o => o.t === t).length, s: s.filter(o => past(o, t)) })).filter(x => x.e || x.s.length).sort((a, b) => b.e - a.e);
   app.innerHTML = `<div class="blad"><div class="kop"><h1>Oefenen</h1></div><div class="vlak"><p style="display:flex"><b style="flex:1">Training van vandaag</b><span class="num zacht">${reeks ? `${reeks} ${reeks === 1 ? 'dag' : 'dagen'} op rij` : ''}</span></p><p class="zacht">${over ? `${dag.af.length ? `Nog ${over} van de ${dag.ids.length}` : dag.ids.length} oefeningen${eigen.length ? ', vooral uit je zwakste thema’s' : ''}.` : 'Klaar voor vandaag. Morgen staat er een nieuwe set.'}</p>${over ? `<button class="knop" data-doe="dag">${dag.af.length ? 'Verdergaan' : 'Start training'}</button>` : ''}</div>
-    <h2>Meer oefenen</h2>${beurt ? `<button class="rij" data-doe="herhaal"><span class="mid"><b>Fouten herhalen</b><span class="zacht klein">Oefeningen die je eerder fout had</span></span><span class="rechts score num">${beurt}</span></button>` : ''}<button class="rij" data-doe="openingen"><span class="mid"><b>Openingstrainer</b><span class="zacht klein">Oefen de openingen die je zelf speelt</span></span></button>
+    <h2>Meer oefenen</h2><button class="rij" data-doe="toets"><span class="mid"><b>Tijdtoets</b><span class="zacht klein">10 opgaven tegen de klok, ook op bullettempo</span></span></button>${beurt ? `<button class="rij" data-doe="herhaal"><span class="mid"><b>Fouten herhalen</b><span class="zacht klein">Oefeningen die je eerder fout had</span></span><span class="rechts score num">${beurt}</span></button>` : ''}<button class="rij" data-doe="openingen"><span class="mid"><b>Openingstrainer</b><span class="zacht klein">Oefen de openingen die je zelf speelt</span></span></button>
     <h2>Je eigen fouten</h2><div><p class="zacht">${eigen.length ? `${open} van de ${eigen.length} ${eigen.length === 1 ? 'stelling' : 'stellingen'} nog te doen. Zoek de zet die je in de partij miste.` : 'Review eerst een partij. Je fouten komen daarna hier als oefening te staan.'}</p><button class="knop stil" data-doe="${eigen.length ? 'mijn' : 'nav'}" data-w="partijen">${eigen.length ? 'Start met mijn fouten' : 'Naar mijn partijen'}</button></div>
     <h2>Per thema</h2>${rijen.map(x => `<button class="rij" data-doe="thema" data-w="${x.t}"><span class="mid"><b>${THEMAS[x.t].naam}</b><span class="zacht klein">${x.e ? `${x.e} keer misgegaan in je partijen` : 'Nog niet misgegaan in je partijen'}</span></span><span class="rechts zacht num klein">${x.s.length ? `${x.s.filter(o => isKlaar(g[o.id])).length}/${x.s.length}` : ''}</span></button>`).join('')}</div>`;
-  Object.assign(S.acties, { dag: () => ga('#/oefen/dag'), herhaal: () => ga('#/oefen/herhaal'), openingen: () => ga('#/openingen'), mijn: () => ga('#/oefen/mijn'), thema: t => ga('#/oefen/thema/' + t) });
+  Object.assign(S.acties, { dag: () => ga('#/oefen/dag'), toets: () => ga('#/toets'), herhaal: () => ga('#/oefen/herhaal'), openingen: () => ga('#/openingen'), mijn: () => ga('#/oefen/mijn'), thema: t => ga('#/oefen/thema/' + t) });
 }
 
 async function toonOefening(soort, a, b) {
@@ -162,6 +163,7 @@ async function toonOefening(soort, a, b) {
   const g = gedaan(), vers = l => [...meng(l.filter(o => !g[o.id])), ...meng(l.filter(o => g[o.id]))]; let rij;
   if (soort === 'mijn') rij = [...eigen.filter(o => !g[o.id]).sort((x, y) => y.verlies - x.verlies), ...meng(eigen.filter(o => g[o.id]))].slice(0, 20);
   else if (soort === 'dag') { const d = dagTraining(eigen, s, g), alle = new Map([...eigen, ...s].map(o => [o.id, o])); rij = d.ids.filter(i => !d.af.includes(i)).map(i => alle.get(i)); }
+  else if (soort === 'toets') { const alle = new Map([...eigen, ...s].map(o => [o.id, o])); rij = inst.lees('toetsMis', []).map(i => alle.get(i)).filter(Boolean); }
   else if (soort === 'herhaal') rij = [...eigen, ...s].filter(o => isBeurt(g[o.id])).slice(0, 20);
   else if (soort === 'thema') { const e = vers(eigen.filter(o => o.t === a)), q = vers(s.filter(o => past(o, a))); rij = []; while (rij.length < 15 && (e.length || q.length)) { if (e.length) rij.push(e.shift()); rij.push(...q.splice(0, 2)); } }
   else { const o = eigen.find(x => x.id === `f:${a}:${b}`); if (!o) { app.innerHTML = '<div class="blad leeg">Deze oefening bestaat niet meer.</div>'; return; }
@@ -274,7 +276,7 @@ async function toonInstellingen() {
 function toonRoute() {
   while (S.opruimen.length) S.opruimen.pop()(); S.acties = { nav: r => ga('#/' + r) }; scrollTo(0, 0);
   const d = location.hash.slice(2).split('/').map(decodeURIComponent);
-  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
+  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
   return Promise.resolve(f()).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
 }
 addEventListener('hashchange', toonRoute);

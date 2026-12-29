@@ -131,3 +131,20 @@ export function vergelijk(nu, vorig, klasse = k => k) {
   if (nu.tijd.zin && !/weinig verschil/.test(nu.tijd.zin)) op.push({ tekst: nu.tijd.zin });
   return { beter, slechter, op };
 }
+
+// ---------- Tijdtoets ----------
+export const TEMPOS = { bullet: ['Bullet', 0.6], blitz: ['Blitz', 1], rustig: ['Rustig', 1.7] };
+export const ZWAARTE = [['Makkelijk', 8], ['Gemiddeld', 14], ['Moeilijk', 25]];
+/** 0 makkelijk, 1 gemiddeld, 2 moeilijk: hoe verder je moet rekenen en hoe minder opvallend het motief, hoe zwaarder. */
+export function zwaarte(o) { return o.z.length >= 3 ? 2 : ['hangend', 'mat', 'promotie'].includes(o.t) ? 0 : 1; }
+export const tijdVoor = (o, tempo) => Math.round((ZWAARTE[zwaarte(o)][1] + (o.z.length >= 5 ? 10 : 0)) * TEMPOS[tempo][1]);
+/** Opbouw van makkelijk naar moeilijk: 4, 3 en 3. Eigen fouten eerst, hooguit de helft; al gemaakte opgaven alleen als aanvulling. */
+export function toetsSet(eigen, set, g, n = 10) {
+  const meng = a => a.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+  const uit = [], doel = [Math.round(n * 0.4), Math.round(n * 0.3), n - Math.round(n * 0.4) - Math.round(n * 0.3)]; let e = 0;
+  const bron = [...meng(eigen), ...meng(set.filter(o => !isKlaar(g[o.id]))), ...meng(set.filter(o => isKlaar(g[o.id])))];
+  const neem = (z, m) => { for (const o of bron) { if (m <= 0) break; if (zwaarte(o) !== z || uit.includes(o) || (o.eigen && e >= n / 2)) continue; uit.push(o); if (o.eigen) e++; m--; } };
+  doel.forEach((m, z) => neem(z, m)); for (const z of [1, 2, 0]) neem(z, n - uit.length);
+  return uit.sort((a, b) => zwaarte(a) - zwaarte(b));
+}
+export const beterDan = (a, b) => !b || a.goed > b.goed || (a.goed === b.goed && a.tijd < b.tijd);

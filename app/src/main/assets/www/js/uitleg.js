@@ -1,6 +1,6 @@
 // Zet engine-uitkomsten om in gewone taal: wat ging er mis, wat was beter, welk thema.
 import { Chess } from '../lib/chess.js';
-import { WAARDE, see, hangend, kans, SLECHT } from './analyse.js';
+import { WAARDE, see, hangend, kans, plyVan, SLECHT } from './analyse.js';
 
 export const THEMAS = {
   hangend:   { naam: 'Hangende stukken', tip: 'Kijk vóór elke zet of al je stukken gedekt zijn, en welke stukken van de ander dat niet zijn.' },
@@ -166,7 +166,7 @@ function openingsReden(t, z, i, zetten, fen) {
   if (z.stuk === 'k' && !/^O-O/.test(z.san) && /[KQ]/.test(k === 'w' ? fen.split(' ')[2] : fen.split(' ')[2].toUpperCase().replace(/[^KQ]/g, '')) && (k === 'w' ? /[KQ]/ : /[kq]/).test(fen.split(' ')[2])) return `${S} kan na deze koningszet niet meer rokeren.`;
   if (z.fase !== 'opening') return null;
   const vorige = zetten[i - 2];
-  if (z.stuk === 'q' && i < 12 && !z.geslagen) return 'De dame komt hier vroeg in het spel en kan met tempo worden aangevallen.';
+  if (z.stuk === 'q' && plyVan(fen) < 12 && !z.geslagen) return 'De dame komt hier vroeg in het spel en kan met tempo worden aangevallen.';
   if (vorige && vorige.naar === z.van && !z.geslagen && z.stuk !== 'p') return `Hetzelfde stuk gaat voor de tweede keer op rij, terwijl andere stukken nog op hun beginveld staan.`;
   if (z.stuk === 'p' && /[abgh]/.test(z.van[0]) && !z.geslagen) return 'Een flankpion opspelen kost tijd en doet weinig voor het centrum of de ontwikkeling.';
   return null;
