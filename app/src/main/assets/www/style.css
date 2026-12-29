@@ -1,0 +1,59 @@
+:root{--bg:#15181b;--vlak:#1e2226;--vlak2:#282d32;--lijn:#343a40;--tekst:#eceae4;--zacht:#a4a9ab;--accent:#e6b450;--accent-op:#231a05;
+--winst:#6fae58;--verlies:#dd5f55;--remise:#8d9499;--licht:#d8d3c4;--donker:#66806f;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--tekst);font:16px/1.45 Roboto,system-ui,sans-serif;overscroll-behavior:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-size:24px;line-height:1.2;margin:0;font-weight:700}h2{font-size:17px;margin:28px 0 10px;font-weight:600}p{margin:0 0 8px}
+.zacht{color:var(--zacht)}.klein{font-size:14px}.num{font-variant-numeric:tabular-nums}
+#app{min-height:100%;padding-bottom:84px}
+.blad{padding:16px 16px 0;max-width:640px;margin:auto}
+.kop{display:flex;align-items:center;gap:8px;min-height:44px;margin-bottom:8px}.kop h1{flex:1;min-width:0}
+.icoon{width:44px;height:44px;display:grid;place-items:center;border-radius:12px;flex:none}.icoon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.icoon:active,.rij:active{background:var(--vlak2)}
+#nav{position:fixed;inset:auto 0 0 0;display:flex;background:var(--vlak);border-top:1px solid var(--lijn);z-index:20}
+#nav:empty{display:none}
+#nav button{flex:1;height:64px;display:grid;place-content:center;justify-items:center;gap:3px;font-size:13px;color:var(--zacht)}#nav button.aan{color:var(--accent)}
+#nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.chips{display:flex;gap:8px;overflow-x:auto;margin:0 -16px 12px;padding:2px 16px;scrollbar-width:none}.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:38px;padding:0 14px;border-radius:19px;background:var(--vlak);color:var(--zacht);font-size:15px}.chip.aan{background:var(--tekst);color:var(--bg);font-weight:600}
+.dag{font-size:14px;color:var(--zacht);margin:18px 0 6px}
+.rij{display:flex;align-items:center;gap:12px;width:100%;padding:11px 0;border-bottom:1px solid var(--lijn);min-height:66px}
+.uitslag{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;font-weight:700;font-size:15px;flex:none;color:#14171a}.uitslag.w{background:var(--winst)}.uitslag.v{background:var(--verlies)}.uitslag.r{background:var(--remise)}
+.mid{flex:1;min-width:0}.mid>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rechts{text-align:right;flex:none}.score{font-size:19px;font-weight:700}
+.pil{display:inline-block;padding:6px 12px;border-radius:16px;border:1px solid var(--lijn);font-size:14px;color:var(--accent)}
+.knop{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;padding:10px 16px;border-radius:12px;background:var(--accent);color:var(--accent-op);font-weight:600;text-align:center}
+.knop.stil{background:var(--vlak2);color:var(--tekst)}.knop:disabled{opacity:.5}.knoppen{display:flex;gap:10px;margin-top:12px}
+.leeg{padding:48px 8px;text-align:center;color:var(--zacht)}.leeg .knop{margin-top:16px}
+.balk{height:8px;border-radius:4px;background:var(--vlak2);overflow:hidden}.balk>i{display:block;height:100%;background:var(--accent);border-radius:4px;transition:width .2s}
+#melding{position:fixed;left:16px;right:16px;bottom:80px;background:var(--tekst);color:var(--bg);padding:12px 16px;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;text-align:center}#melding.zien{opacity:1}
+/* bord */
+.bordrij{display:flex;gap:6px;padding:0 6px;max-width:min(560px,62vh);margin:auto}
+.meter{width:10px;border-radius:3px;background:#33383d;position:relative;overflow:hidden;flex:none}.meter i{position:absolute;left:0;right:0;bottom:0;background:#ebe8df;transition:height .25s}.meter.om i{bottom:auto;top:0}
+.bord{flex:1;aspect-ratio:1;position:relative;min-width:0}.cg-wrap{width:100%;height:100%;position:absolute!important}
+cg-board{background:conic-gradient(var(--licht) 25%,var(--donker) 0 50%,var(--licht) 0 75%,var(--donker) 0) 0 0/25% 25%;border-radius:4px}
+cg-board square.last-move{background:rgba(230,180,80,.45)}cg-board square.selected{background:rgba(230,180,80,.65)}
+cg-board square.move-dest{background:radial-gradient(rgba(20,30,24,.45) 20%,transparent 21%)}cg-board square.oc.move-dest{background:radial-gradient(transparent 0 78%,rgba(20,30,24,.45) 79%)}
+cg-board square.check{background:radial-gradient(rgba(224,60,60,.9),rgba(224,60,60,0) 75%)}cg-board square.hint{background:rgba(91,147,214,.7)}
+.cg-wrap coords{font-size:10px;opacity:.8}.cg-wrap coords.ranks{left:2px;top:-12px;width:auto}.cg-wrap coords.files{bottom:1px;left:0;padding:0 2px;text-align:right}.cg-wrap coords coord{color:#1d2521!important}
+.speler{display:flex;align-items:center;gap:8px;padding:3px 12px;max-width:min(560px,62vh);margin:auto;font-size:15px;min-height:30px}.speler b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.speler .klok{margin-left:auto;color:var(--zacht);font-size:14px}
+.stip{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid var(--zacht)}.stip.w{background:#ebe8df}.stip.b{background:#0d0f10}
+.graf{display:block;width:100%;height:42px;touch-action:none}
+.seg{display:flex;background:var(--vlak);border-radius:12px;padding:3px;margin:0 16px 8px}.seg button{flex:1;height:36px;border-radius:10px;text-align:center;color:var(--zacht)}.seg .aan{background:var(--vlak2);color:var(--tekst);font-weight:600}
+.uit{padding:10px 16px 90px;max-width:640px;margin:auto}.uitkop{display:flex;align-items:center;gap:10px;margin-bottom:6px;font-size:18px;font-weight:600}.uitkop .num{margin-left:auto;font-size:16px;color:var(--zacht);font-weight:500}
+.lab{width:26px;height:26px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;font-weight:800;color:#14171a;flex:none;line-height:1}
+.beter{border-top:1px solid var(--lijn);margin-top:10px;padding-top:10px}
+.stuur{position:fixed;inset:auto 0 0 0;background:var(--vlak);border-top:1px solid var(--lijn);display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 8px;z-index:20}.stuur .icoon{width:52px;height:50px}.stuur .icoon:disabled{opacity:.3}.stuur .naar{height:46px;padding:0 16px;border-radius:12px;background:var(--vlak2);font-size:15px}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:12px}.vlak{background:var(--vlak);border-radius:14px;padding:14px;min-width:0}.groot{font-size:34px;font-weight:700;line-height:1.1}
+table{width:100%;border-collapse:collapse}td,th{padding:9px 4px;border-bottom:1px solid var(--lijn);text-align:left;font-weight:400}th{font-size:14px;color:var(--zacht)}td.num,th.num{text-align:right;width:62px}td .lab{width:22px;height:22px;font-size:11px;margin-right:10px;vertical-align:middle}
+.wrv{display:flex;gap:2px;height:14px;margin:10px 0 6px}.wrv i{border-radius:3px;min-width:3px}
+.staaf{display:grid;grid-template-columns:minmax(0,132px) 1fr 44px;gap:10px;align-items:center;width:100%;min-height:44px}.staaf .spoor{height:14px;border-radius:0 4px 4px 0;background:var(--vlak)}.staaf .spoor i{display:block;height:100%;background:var(--accent);border-radius:0 4px 4px 0;min-width:2px}.staaf>:last-child{text-align:right}
+input[type=text]{width:100%;height:50px;border-radius:12px;border:1px solid var(--lijn);background:var(--vlak);color:var(--tekst);font:inherit;padding:0 14px}
+.keus{display:flex;align-items:center;gap:12px;min-height:56px;border-bottom:1px solid var(--lijn);width:100%}.keus .rond{width:22px;height:22px;border-radius:50%;border:2px solid var(--zacht);flex:none}.keus.aan .rond{border:7px solid var(--accent)}
+.goed{color:#93cc7c}.mis{color:#f08b80}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.blad.smal{padding-top:6px}.smal .kop{margin-bottom:4px}
+.cg-wrap coords coord{text-transform:none!important}
+.een{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stuur .naar{white-space:nowrap;padding:0 12px}.stuur .icoon{width:48px}
+.cg-wrap coords.files coord{padding-right:3px;box-sizing:border-box}

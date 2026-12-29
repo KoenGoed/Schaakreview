@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Schaakreview" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">#1E2226</item>
+        <item name="android:colorAccent">#E6B450</item>
+    </style>
+</resources>
