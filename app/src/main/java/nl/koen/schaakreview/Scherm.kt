@@ -23,7 +23,7 @@ import java.net.URL
 
 /**
  * Het scherm van de app (WebView) staat los van de Activity.
- * Zo lopen reviews door als je de app wegveegt; bij het openen pak je hetzelfde scherm weer op.
+ * Bij het draaien of opnieuw opbouwen van het venster lopen reviews daardoor gewoon door.
  */
 @SuppressLint("StaticFieldLeak")
 object Scherm {
@@ -66,13 +66,18 @@ object Scherm {
         return w to true
     }
 
-    /** De Activity verdwijnt. Loopt er nog een review, dan blijft het scherm onzichtbaar bestaan. */
+    /**
+     * De Activity verdwijnt. Zonder venster zet Android het rekenwerk stil, dus na wegvegen pauzeren de reviews.
+     * De wachtrij is bewaard: bij het openen gaat hij verder.
+     */
     fun ontkoppel(a: MainActivity) {
         if (activiteit !== a) return
         activiteit = null
         (web?.parent as? ViewGroup)?.removeView(web)
         omhulsel?.baseContext = app
-        if (!ReviewService.loopt) sluit()
+        if (a.isChangingConfigurations) return
+        ReviewService.pauze(app)
+        sluit()
     }
 
     private fun sluit() {
@@ -117,14 +122,13 @@ object Scherm {
         /** Er loopt een review: blijf bezig, ook als de app niet in beeld is. */
         @JavascriptInterface
         fun reviews(tekst: String, deel: Int) = opHoofd {
-            ReviewService.bezig(app, tekst, deel)
+            if (web != null) ReviewService.bezig(app, tekst, deel)
             activiteit?.vraagMeldingenEenmalig()
         }
 
         @JavascriptInterface
         fun reviewsKlaar(aantal: Int) = opHoofd {
             ReviewService.klaar(app, aantal, activiteit?.zichtbaar == true)
-            if (activiteit == null) sluit()
         }
     }
 

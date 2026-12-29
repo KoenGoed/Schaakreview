@@ -40,6 +40,8 @@ class ReviewService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) = pauze(this)
+
     override fun onDestroy() {
         wakker?.let { if (it.isHeld) it.release() }
         super.onDestroy()
@@ -87,6 +89,7 @@ class ReviewService : Service() {
         fun bezig(c: Context, tekst: String, deel: Int) {
             try {
                 c.startForegroundService(opdracht(c, BEZIG).putExtra("tekst", tekst).putExtra("deel", deel))
+                if (!loopt) c.getSystemService(NotificationManager::class.java).cancel(3)
                 loopt = true
             } catch (ignored: Exception) { }   // vanaf de achtergrond niet altijd toegestaan: dan loopt de review gewoon in de app
         }
@@ -95,15 +98,27 @@ class ReviewService : Service() {
             if (loopt) try { c.startForegroundService(opdracht(c, KLAAR)) } catch (e: Exception) { c.stopService(Intent(c, ReviewService::class.java)) }
             loopt = false
             if (aantal < 1 || zichtbaar) return
+            meld(c, "Reviews klaar", if (aantal == 1) "Je partij is gereviewd." else "$aantal partijen zijn gereviewd.", if (aantal == 1) "partijen" else "vastefouten")
+        }
+
+        /** De app is weggeveegd terwijl er nog partijen in de wachtrij staan. */
+        fun pauze(c: Context) {
+            if (!loopt) return
+            loopt = false
+            c.stopService(Intent(c, ReviewService::class.java))
+            meld(c, "Reviews gepauzeerd", "Tik om verder te gaan.", "partijen")
+        }
+
+        private fun meld(c: Context, titel: String, tekst: String, scherm: String) {
             try {
                 kanaal(c).notify(
                     3,
                     Notification.Builder(c, KANAAL)
                         .setSmallIcon(R.drawable.ic_melding)
                         .setColor(0xFF66806F.toInt())
-                        .setContentTitle("Reviews klaar")
-                        .setContentText(if (aantal == 1) "Je partij is gereviewd." else "$aantal partijen zijn gereviewd.")
-                        .setContentIntent(open(c, if (aantal == 1) "partijen" else "vastefouten"))
+                        .setContentTitle(titel)
+                        .setContentText(tekst)
+                        .setContentIntent(open(c, scherm))
                         .setAutoCancel(true)
                         .build()
                 )

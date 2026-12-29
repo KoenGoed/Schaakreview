@@ -271,7 +271,7 @@ function toonRij() {
   const st = rijStand(), lijn = $('#rijlijn'); lijn.style.width = st.actief ? Math.max(2, st.deel * 100) + '%' : '0';
   document.querySelectorAll('[data-pil]').forEach(e => { const id = e.dataset.pil; e.textContent = id === st.id ? Math.round(st.v * 100) + '%' : st.wacht.includes(id) ? 'Wacht' : 'Review'; });
   const el = $('#reeks'); if (!el || !st.actief) return;
-  if (!$('#rt')) { el.innerHTML = '<p id="rt" role="status"></p><div class="balk"><i id="rb" style="width:0"></i></div><p class="zacht klein" style="margin:10px 0 0">Dit loopt door als je iets anders doet of je scherm uitzet.</p><div class="knoppen"><button class="knop stil" data-doe="stopreeks">Stoppen</button></div>'; S.acties.stopreeks = stopReviews; }
+  if (!$('#rt')) { el.innerHTML = '<p id="rt" role="status"></p><div class="balk"><i id="rb" style="width:0"></i></div><p class="zacht klein" style="margin:10px 0 0">Dit loopt door als je iets anders doet of je scherm uitzet. Veeg de app alleen niet weg.</p><div class="knoppen"><button class="knop stil" data-doe="stopreeks">Stoppen</button></div>'; S.acties.stopreeks = stopReviews; }
   $('#rt').textContent = `Review ${Math.min(st.klaar + 1, st.totaal)} van ${st.totaal}${st.naam ? `, tegen ${st.naam}` : ''}`; $('#rb').style.width = st.deel * 100 + '%';
 }
 luister((soort, x) => {
