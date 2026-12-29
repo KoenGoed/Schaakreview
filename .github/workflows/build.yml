@@ -5,6 +5,10 @@ on:
     paths: ['app/**', 'ci/**', 'tools/**', '*.gradle.kts', 'gradle.properties', 'WIJZIGINGEN.txt', '.github/workflows/build.yml']
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -31,6 +35,7 @@ jobs:
 
   # Andere branch: bouwen, starten op een nagemaakte telefoon en schermfoto's maken
   schermtest:
+    timeout-minutes: 28
     if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/schermtest'
     runs-on: ubuntu-latest
     steps:

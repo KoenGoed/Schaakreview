@@ -7,6 +7,6 @@ adb install app/build/outputs/apk/debug/app-debug.apk || { echo "::error::Instal
 adb logcat -c
 adb shell am start -W -n $P/.MainActivity; sleep 8
 adb forward tcp:9222 localabstract:webview_devtools_remote_$(adb shell pidof $P | tr -d '\r')
-node ci/test-app.mjs; UIT=$?
+timeout 1200 node ci/test-app.mjs; UIT=$?
 adb logcat -d -b crash | grep -m5 -E "FATAL|Exception|$P" | while read -r r; do echo "::error::crash $r"; done
 exit $UIT
