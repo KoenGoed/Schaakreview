@@ -20,7 +20,7 @@ try {
   const t = Date.now(); await js("const {alles}=await import('/js/db.js');const p=(await alles('partijen')).sort((a,b)=>b.pgn.length-a.pgn.length);location.hash='#/partij/'+encodeURIComponent(p[Math.floor(p.length/2)].id)");
   zeg(`Review klaar in ${await tot("document.querySelector('.seg')", 300) ? Math.round((Date.now() - t) / 1000) + ' s' : 'NIET: ' + await js("return document.querySelector('#app').innerText.slice(0,200)")}`, await js("return !!document.querySelector('.seg')")); await slaap(500); foto('2-overzicht');
   await klik('[data-w=zetten]'); await klik('[data-doe=volgfout]'); await slaap(700); foto('3-zet');
-  await js("(document.querySelector('[data-doe=spel]')).click()"); const s = await tot("/Jij bent aan zet/.test(document.querySelector('#uit')?.innerText)", 40); zeg('Uitspelen werkt', s);
+  await js("(document.querySelector('[data-doe=spel]')).click()"); const s = await tot("/Jij bent aan zet/.test(document.querySelector('#st')?.innerText)", 40); zeg('Uitspelen werkt', s);
   await js("document.querySelector('[data-doe=nivo][data-w=\"0\"]').click()"); await slaap(1500);
   // tik een zet op het bord: zoek een eigen stuk met zetten
   for (let i = 0; i < 40 && !(await js("return !!document.querySelector('#uit .uitkop')")); i++) {
