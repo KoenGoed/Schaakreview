@@ -195,22 +195,25 @@ export function uitleg(r, i, wie) {
   const zwaar = x => x && x.winst === 1 && z.verlies >= 0.15 ? null : x;
   const straf = zwaar(tactiek(z.fen, na)), kans1 = zwaar(tactiek(fen, voor)), reactie = na.pv.length ? fig(lijn(z.fen, na.pv, 1)[0].san) : '';
   const eigenSlag = z.geslagen ? WAARDE[z.geslagen] : 0;
+  let oorzaak = null, stuk = null;               // vaste codes, voor het zoeken naar terugkerende fouten
   const strafTelt = straf && (straf.winst >= 99 || straf.winst - eigenSlag >= 1);
   if (voor.mate > 0 && !(na.mate < 0)) {
-    thema = 'mat';
+    thema = 'mat'; oorzaak = 'matgemist';
     tekst.push(voor.mate === 1 ? `${S} mist schaakmat in één zet.` : `${S} mist een geforceerd mat in ${voor.mate}.`);
   }
   if (na.mate > 0) {
-    thema = thema || 'mat';
+    thema = thema || 'mat'; oorzaak ||= 'mattoe';
     tekst.push(na.mate === 1 ? `Dit laat direct schaakmat toe: ${reactie}.` : `Nu kan ${t.s(tegen)} mat in ${na.mate} afdwingen, te beginnen met ${reactie}.`);
   } else if (strafTelt) {
     const h = straf.doelen[0], zelf = h && h.veld === z.naar;
     if (['gratis', 'slaan'].includes(straf.soort) && !straf.later) {
       const wasAlHangend = !zelf && (() => { try { return see(new Chess(metBeurt(fen, tegen)), h.veld) >= 2; } catch { return false; } })();
+      oorzaak ||= zelf ? 'neergezet' : wasAlHangend ? 'latenstaan' : 'dekkingweg'; stuk = h.type;
       tekst.push(zelf ? `${S} zet ${LID[h.type]} ${NAAM[h.type]} op ${h.veld} neer waar ${t.s(tegen)} ${HEM[h.type]} met ${reactie} kan slaan.`
         : wasAlHangend ? `${S} laat ${t.van(k, h.type).replace(/ van je tegenstander$/, '')} op ${h.veld} aangevallen staan. ${reactie} wint ${HEM[h.type]}.`
         : `Door deze zet is ${t.van(k, h.type)} op ${h.veld} niet genoeg meer gedekt. ${reactie} wint ${HEM[h.type]}.`);
     } else {
+      oorzaak ||= ['vork', 'penning', 'spies', 'aftrek'].includes(straf.soort) && !straf.later ? 'tactiektoe' : 'materiaalkwijt';
       tekst.push(straf.later || straf.soort === 'materiaal'
         ? `Na ${reactie} gaat ${waardeTekst(straf.winst)} verloren: ${lijnTekst(z.fen, na.pv, 5)}.`
         : `${hoofd(t.s(tegen))} heeft nu ${reactie}: ${motiefZin(t, straf, tegen)}.`);
@@ -224,6 +227,7 @@ export function uitleg(r, i, wie) {
     reden = kans1.later || kans1.soort === 'materiaal' ? `dat wint ${waardeTekst(kans1.winst)}` : motiefZin(t, kans1, k);
     if (!tekst.length) { tekst.push(`${S} laat een kans liggen. Met ${besteSan} was de stelling ${kans(voor) > 0.8 ? 'zo goed als gewonnen' : kans(voor) > 0.6 ? 'duidelijk beter' : 'beter te houden'}.`); }
     thema = thema || kans1.thema;
+    oorzaak ||= ['gratis', 'slaan'].includes(kans1.soort) && !kans1.later ? 'gratisgemist' : 'kansgemist'; stuk ||= kans1.doelen?.[0]?.type || null;
   }
   if (!tekst.length) {
     const o = z.verlies < 0.12 ? openingsReden(t, z, i, r.zetten, fen) : null;
@@ -234,6 +238,6 @@ export function uitleg(r, i, wie) {
   }
   reden = reden || rustigeReden(fen, z.best);
   beter = { san: besteSan, uci: z.best, tekst: reden ? `${besteSan}: ${reden}.` : `${besteSan} houdt de stelling het sterkst.`, lijn: lijnTekst(fen, voor.pv, 6), pv: voor.pv };
-  return { tekst, beter, thema, slecht };
+  return { tekst, beter, thema, slecht, oorzaak: oorzaak || 'stelling', stuk };
 }
 const hoofd = s => s[0].toUpperCase() + s.slice(1);

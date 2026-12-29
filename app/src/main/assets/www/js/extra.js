@@ -5,6 +5,7 @@ import { browserPool } from './engine.js';
 import { opening, beoordeel, eindstand, LABELS } from './analyse.js';
 import { fig, uitleg } from './uitleg.js';
 import { theorie, theorieZetten, openingLijst, boom, weekStart, week, vergelijk } from './logica.js';
+import { zoekPatronen, alsTekst } from './patronen.js';
 import { $, app, esc, nl, KLASSE, icoonKnop, ic as icoon, meld, S, ga, nav, beurtVan, pijl, vorm, lab, evalTekst, diepte, doelen, maakBord } from './ui.js';
 
 const terug = naar => () => history.length > 1 ? history.back() : ga(naar);
@@ -178,4 +179,24 @@ export async function toonWeek(terugW, reviewReeks) {
     ${op.length ? `<h2>Waar je op moet letten</h2><ul>${op.map(x => `<li>${esc(x.tekst)}</li>`).join('')}</ul>${op[0].thema ? `<div class="knoppen"><button class="knop" data-doe="thema" data-w="${op[0].thema}">Dit thema oefenen</button></div>` : ''}` : ''}`}</div>`;
   const naar = w => history.replaceState(null, '', '#/week/' + w) ?? toonWeek(w, reviewReeks);
   Object.assign(S.acties, { ouder: () => naar(terugW + 1), nieuwer: () => naar(terugW - 1), reeks: () => reviewReeks(nog.slice(0, 10)), thema: t => ga('#/oefen/thema/' + t) });
+}
+
+// ---------- Vaste fouten ----------
+let vfKlasse = null;
+export async function toonVasteFouten(reviewReeks) {
+  const mij = ++S.beurt; nav(null); S.acties.terug = terug('#/statistieken');
+  const [ps, rs] = await Promise.all([alles('partijen'), alles('reviews')]); if (mij !== S.beurt) return;
+  const tel = {}; ps.forEach(p => { tel[p.klasse] = (tel[p.klasse] || 0) + 1; }); const klassen = Object.keys(tel).sort((a, b) => tel[b] - tel[a]);
+  if (!vfKlasse || (vfKlasse !== 'alle' && !tel[vfKlasse])) vfKlasse = klassen[0] || 'alle';
+  const rev = new Map(rs.map(r => [r.id, r])), mijn = ps.filter(p => vfKlasse === 'alle' || p.klasse === vfKlasse).sort((a, b) => b.eind - a.eind), paren = mijn.filter(p => rev.has(p.id)).map(p => [p, rev.get(p.id)]), nog = mijn.filter(p => !rev.has(p.id));
+  const soort = vfKlasse === 'alle' ? '' : (KLASSE[vfKlasse] || vfKlasse).toLowerCase();
+  const top = `<div class="blad">${kop('Mijn vaste fouten')}<div class="chips">${[...klassen, ...(klassen.length > 1 ? ['alle'] : [])].map(k => `<button class="chip ${k === vfKlasse ? 'aan' : ''}" aria-pressed="${k === vfKlasse}" data-doe="vk" data-w="${k}">${k === 'alle' ? 'Alles' : KLASSE[k] || k}</button>`).join('')}</div>`;
+  const reeks = nog.length ? `<div class="vlak" style="margin:12px 0" id="reeks"><p>${nog.length === 1 ? 'Eén partij is' : `${nog.length} partijen zijn`} nog niet gereviewd.${paren.length < 5 ? ' Met minstens 5 reviews kan ik patronen zoeken, hoe meer hoe beter.' : ''}</p><button class="knop ${paren.length < 5 ? '' : 'stil'}" data-doe="reeks">Review ${nog.length === 1 ? 'deze partij' : 'ze allemaal'}</button><p class="zacht klein" style="margin:10px 0 0">Laat de app open tijdens het reviewen. Stoppen mag, wat klaar is blijft bewaard.</p></div>` : '';
+  Object.assign(S.acties, { vk: k => { vfKlasse = k; toonVasteFouten(reviewReeks); }, reeks: () => reviewReeks(nog) });
+  if (paren.length < 5) { app.innerHTML = `${top}${reeks || '<div class="leeg">Speel eerst minstens 5 partijen van dit type.</div>'}</div>`; return; }
+  app.innerHTML = `${top}<div class="leeg" id="vb" role="status">Patronen zoeken…</div></div>`;
+  const l = (await zoekPatronen(paren, v => { if ($('#vb')) $('#vb').textContent = `Patronen zoeken… ${pct(v)}`; }, () => wacht(0))).slice(0, 5); if (mij !== S.beurt) return;
+  const rij = v => { const z = rev.get(v.p.id).zetten[v.i]; return `<button class="rij" style="min-height:54px" data-doe="vbd" data-w="${encodeURIComponent(v.p.id)}/${v.i + 1}">${lab(z.label)}<span class="mid"><span><b>${Math.floor(v.i / 2) + 1}${z.kleur === 'w' ? '.' : '…'} ${fig(z.san)}</b> <span class="zacht">tegen ${esc(v.p.teg.naam)}</span></span></span></button>`; };
+  app.innerHTML = `${top}<p>Uit ${paren.length} gereviewde ${soort ? soort + 'partijen' : 'partijen'}. Bovenaan staat wat je het meeste kost.</p>${reeks}${l.length ? l.map((x, i) => `<h2>${i + 1}. ${x.titel}</h2><p>In <b class="num">${x.aantal} van de ${x.van}</b> partijen${x.n > x.aantal ? `, ${x.n} keer in totaal` : ''}. ${esc(x.extra)}</p><p class="regel">${x.regel}</p>${x.voorbeelden.map(rij).join('')}${x.thema ? `<div class="knoppen"><button class="knop stil" data-doe="thema" data-w="${x.thema}">Hierop oefenen</button></div>` : ''}`).join('') + '<div class="knoppen" style="margin-top:28px"><button class="knop" data-doe="kopieer">Kopieer dit overzicht</button></div>' : '<div class="leeg">Geen fout komt vaak genoeg terug om een patroon te noemen.</div>'}</div>`;
+  Object.assign(S.acties, { vbd: w => ga('#/partij/' + w), thema: t => ga('#/oefen/thema/' + t), kopieer: async () => { const t = alsTekst(l, paren.length, soort); try { window.Telefoon?.kopieer ? Telefoon.kopieer(t) : await navigator.clipboard.writeText(t); meld('Gekopieerd'); } catch { meld('Kopiëren lukte niet'); } } });
 }

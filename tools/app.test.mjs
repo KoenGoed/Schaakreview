@@ -99,3 +99,14 @@ test('melding over partijen die nog onderweg zijn', () => {
   assert.deepEqual(A.onderweg([p], { bullet: nu - 100, rapid: nu - 9e6 }, nu), { klasse: 'bullet', t: nu - 100 });
   assert.equal(A.onderweg([{ ...p, eind: nu - 110 }], { bullet: nu - 100 }, nu), null); assert.equal(A.onderweg([p], null, nu), null);
 });
+
+test('vaste fouten: telt per partij en geeft voorbeelden', async () => {
+  const { zoekPatronen } = await import('../app/src/main/assets/www/js/patronen.js'), pool = nodePool(1);
+  try {
+    // steeds dezelfde fout: dame op een gedekt veld zetten
+    const r = await analyseer('1. e4 e5 2. Qh5 Nc6 3. Qxf7+ Kxf7 4. Nf3 Nf6 0-1', pool, { nodes: 40000 });
+    const paren = [1, 2, 3, 4, 5].map(i => [{ id: 'p' + i, kleur: 'w', uitslag: 'v', reden: 'resigned', tc: '60', eind: i }, r]), l = await zoekPatronen(paren), x = l.find(y => y.k === 'neergezet');
+    assert.deepEqual([x.aantal, x.van, x.n], [5, 5, 5]); assert.match(x.extra, /dame/); assert.equal(r.zetten[x.voorbeelden[0].i].san, 'Qxf7+');
+    assert.equal(l[0].k, 'neergezet'); assert.deepEqual(await zoekPatronen(paren.slice(0, 1)), []);
+  } finally { pool.stop(); }
+});

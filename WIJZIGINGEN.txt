@@ -1,3 +1,1 @@
-- De app laat zien als chess.com een gespeelde partij nog niet heeft vrijgegeven
-- Nieuw: partij plakken met de plusknop bij Partijen. Zo review je meteen, zonder te wachten
-- Je kunt een PGN ook vanuit een andere app delen met Schaakreview
+- Nieuw bij Statistieken: Mijn vaste fouten. Laat zien welke fouten je steeds herhaalt, met voorbeelden, een vuistregel en oefeningen

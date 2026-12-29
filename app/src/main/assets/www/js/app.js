@@ -7,7 +7,7 @@ import { uitleg, THEMAS, fig, lijn } from './uitleg.js';
 import { eigenFouten, bereken } from './stats.js';
 import { verwerk, isKlaar, isBeurt, dagset, dagsleutel, reeksNu, reeksKlaar, tijden, TEMPO, tijdStat, ECHT_FOUT } from './logica.js';
 import { toonToets } from './toets.js';
-import { toonOpeningen, toonTrainer, toonSpel, toonWeek, metTheorie, grafiek, grafiekKlik } from './extra.js';
+import { toonOpeningen, toonTrainer, toonSpel, toonWeek, toonVasteFouten, metTheorie, grafiek, grafiekKlik } from './extra.js';
 
 import { $, esc, nl, KLASSE, I, ic, icoonKnop, lab, naamInst, diepte, wakker, meld, S, ga, nav, evalTekst, beurtVan, vorm, pijl, doelen, maakBord, app } from './ui.js';
 
@@ -255,7 +255,7 @@ async function toonStatistieken() {
   app.innerHTML = `<div class="blad"><div class="kop"><h1>Statistieken</h1></div><div class="chips"><button class="chip ${statK === 'alle' ? 'aan' : ''}" data-doe="sk" data-w="alle">Alles</button>${klassen.map(k => `<button class="chip ${statK === k ? 'aan' : ''}" data-doe="sk" data-w="${k}">${KLASSE[k] || k}</button>`).join('')}</div>
     ${!s.n ? '<div class="leeg">Nog geen partijen om te tonen.</div>' : `<div class="duo"><div class="vlak"><div class="zacht klein">Score</div><div class="groot num">${pct((s.w + s.r / 2) / s.n)}</div><div class="zacht klein">uit ${s.n} ${s.n === 1 ? 'partij' : 'partijen'}</div></div><div class="vlak"><div class="zacht klein">Nauwkeurigheid</div><div class="groot num">${nl(s.acc)}</div><div class="zacht klein">uit ${s.beoordeeld} ${s.beoordeeld === 1 ? 'review' : 'reviews'}</div></div></div>
     <div class="wrv">${[['w', 'winst'], ['r', 'remise'], ['v', 'verlies']].map(([k, v]) => s[k] ? `<i style="flex:${s[k]};background:var(--${v})"></i>` : '').join('')}</div><div class="zacht klein num">${s.w} gewonnen, ${s.r} remise, ${s.v} verloren</div>
-    <button class="rij" style="margin-top:12px" data-doe="week"><span class="mid"><b>Weekoverzicht</b><span class="zacht klein">Wat ging beter, wat slechter en waar je op moet letten</span></span></button>
+    <button class="rij" style="margin-top:12px" data-doe="vast"><span class="mid"><b>Mijn vaste fouten</b><span class="zacht klein">Wat je steeds herhaalt, met voorbeelden</span></span></button><button class="rij" data-doe="week"><span class="mid"><b>Weekoverzicht</b><span class="zacht klein">Wat ging beter, wat slechter en waar je op moet letten</span></span></button>
     ${nog.length ? `<div class="vlak" style="margin-top:20px" id="reeks"><p>${s.beoordeeld ? `Nog ${nog.length} partijen zonder review.` : 'Nauwkeurigheid, fases en fouten verschijnen hier zodra je partijen reviewt.'}</p><button class="knop ${s.beoordeeld ? 'stil' : ''}" data-doe="reeks">Review de laatste ${Math.min(10, nog.length)}</button></div>` : ''}
     ${rat.length > 1 ? `<h2>Rating ${KLASSE[rk] || rk}</h2>${grafiek('gr', rat, 0)}` : ''}
     ${s.reeks.length > 1 ? `<h2>Nauwkeurigheid door de tijd</h2>${grafiek('ga', acc, 1)}` : ''}
@@ -263,7 +263,7 @@ async function toonStatistieken() {
     ${th.length ? `<h2>Waar het misgaat</h2>${th.map(([t, n]) => staaf(THEMAS[t].naam, n, th[0][1], n, `data-doe="thema" data-w="${t}"`)).join('')}<p class="zacht klein">Tik op een thema om het te oefenen.</p>` : ''}
     ${tj.fout ? `<h2>Tijd en fouten</h2>${tj.zin ? `<p>${tj.zin}</p>` : ''}${Object.entries(tj.t).filter(([, x]) => x.n).map(([k, x]) => staaf(TEMPO[k], x.kans, maxK, nl(x.kans * 100, 0) + '%')).join('')}<p class="zacht klein">Deel van je zetten dat een fout, gemiste kans of blunder was.</p>` : ''}
     <h2>Openingen</h2>${uit}${[['w', 'Met wit'], ['b', 'Met zwart']].map(([k, n]) => op(k).length ? `<table style="margin-bottom:16px"><tr><th>${n}</th><th class="num">Partijen</th><th class="num">Score</th></tr>${op(k).map(o => `<tr><td>${esc(o.naam)}</td><td class="num">${o.n}</td><td class="num">${pct(o.score)}</td></tr>`).join('')}</table>` : '').join('')}<p class="zacht klein">Score telt een remise als een halve winst.</p><button class="knop stil" data-doe="openingen">Openingen oefenen</button>`}</div>`;
-  Object.assign(S.acties, { sk: w => { statK = w; toonStatistieken(); }, thema: t => ga('#/oefen/thema/' + t), reeks: () => reviewReeks(nog.slice(0, 10)), week: () => ga('#/week'), openingen: () => ga('#/openingen') });
+  Object.assign(S.acties, { sk: w => { statK = w; toonStatistieken(); }, thema: t => ga('#/oefen/thema/' + t), reeks: () => reviewReeks(nog.slice(0, 10)), vast: () => ga('#/vastefouten'), week: () => ga('#/week'), openingen: () => ga('#/openingen') });
   grafiekKlik('gr', rat, 0); grafiekKlik('ga', acc, 1);
 }
 async function reviewReeks(lijst) {
@@ -294,7 +294,7 @@ async function toonInstellingen() {
 function toonRoute() {
   while (S.opruimen.length) S.opruimen.pop()(); S.acties = { nav: r => ga('#/' + r) }; scrollTo(0, 0);
   const d = location.hash.slice(2).split('/').map(decodeURIComponent);
-  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, plak: toonPlak, toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
+  const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, plak: toonPlak, vastefouten: () => toonVasteFouten(reviewReeks), toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
   return Promise.resolve(f()).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
 }
 addEventListener('hashchange', toonRoute);

@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -132,6 +133,11 @@ class MainActivity : Activity() {
             getSystemService(ClipboardManager::class.java).primaryClip
                 ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
         } catch (e: Exception) { "" }
+
+        @JavascriptInterface
+        fun kopieer(tekst: String) = runOnUiThread {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Schaakreview", tekst))
+        }
 
         @JavascriptInterface
         fun trainingKlaar(dag: String) = Herinnering.klaar(this@MainActivity, dag)
