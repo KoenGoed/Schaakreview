@@ -1,0 +1,23 @@
+name: Diagnose
+on:
+  push:
+    branches: [test]
+    paths: ['.github/workflows/diagnose.yml']
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          A="Schaakreview/1.0 (persoonlijke app; github.com/KoenGoed/Schaakreview)"; B=https://api.chess.com/pub/player/koengoed
+          echo "::notice::nu $(date -u +%FT%TZ)"
+          for u in "$B/games/2026/12" "$B/games/2026/12?t=$(date +%s)" "$B/games/archives" "$B/stats"; do
+            curl -s -D h.txt -o o.json -A "$A" "$u"
+            echo "::notice::${u#$B} | $(head -1 h.txt | tr -d '\r') | $(grep -i -E '^(cache-control|last-modified|age|cf-cache-status|etag|date|expires):' h.txt | tr -d '\r' | tr '\n' ';')"
+            python3 - <<'P'
+          import json,datetime
+          d=json.load(open('o.json')); f=lambda t:datetime.datetime.fromtimestamp(t,datetime.UTC).strftime('%d-%m %H:%M')
+          if 'games' in d: g=d['games']; print('::notice::partijen',len(g),'laatste',[f(x['end_time'])+' '+x['time_class']+' '+x['rules'] for x in g[-5:]])
+          elif 'archives' in d: print('::notice::archieven',[a[-7:] for a in d['archives'][-3:]])
+          else: print('::notice::stats',{k:f(v['last']['date']) for k,v in d.items() if isinstance(v,dict) and 'last' in v})
+          P
+          done
