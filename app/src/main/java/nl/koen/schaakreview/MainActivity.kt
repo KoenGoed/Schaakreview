@@ -1,67 +1,45 @@
 package nl.koen.schaakreview
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
-import android.view.WindowManager
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
 /** Schil om de app: toont de schermen uit assets/www en haalt de partijen bij chess.com op. */
 class MainActivity : Activity() {
     companion object {
-        private const val HOST = "appassets.androidplatform.net"
-        private const val START = "https://$HOST/index.html"
+        private const val START = "https://${Scherm.HOST}/index.html"
         private const val RELEASES_URL = "https://api.github.com/repos/KoenGoed/Schaakreview/releases/latest"
-        private const val AGENT = "Schaakreview/1.0 (persoonlijke app; github.com/KoenGoed/Schaakreview)"
     }
 
     private lateinit var web: WebView
     private var downloadId = -1L
-    @Volatile private var gedeeldeTekst: String? = null
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
-        web = WebView(this)
-        web.setBackgroundColor(0xFF15181B.toInt())
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.allowFileAccess = false
-        web.settings.allowContentAccess = false
-        web.settings.textZoom = 100
-        web.isVerticalScrollBarEnabled = false
-        web.addJavascriptInterface(Telefoon(), "Telefoon")
-        web.webViewClient = Lader()
+        val (view, nieuw) = Scherm.koppel(this)
+        web = view
         setContentView(web)
         if (savedInstanceState == null) onthoudGedeeld(intent)
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START + scherm(intent))
+        if (nieuw) {
+            if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START + scherm(intent))
+        } else if (savedInstanceState == null) naarScherm(intent)
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadKlaar, filter, Context.RECEIVER_EXPORTED)
@@ -69,19 +47,46 @@ class MainActivity : Activity() {
         zoekUpdate()
     }
 
-    /** Een tik op de melding opent meteen het oefenscherm. */
-    private fun scherm(i: Intent?) = if (i?.getStringExtra("scherm") == "oefenen") "#/oefenen" else ""
+    var zichtbaar = false
+        private set
+
+    override fun onStart() { super.onStart(); zichtbaar = true }
+    override fun onStop() { zichtbaar = false; super.onStop() }
+
+    /** Een tik op een melding opent meteen het juiste scherm. */
+    private fun scherm(i: Intent?) = when (val s = i?.getStringExtra("scherm")) {
+        "oefenen", "partijen", "vastefouten" -> "#/$s"
+        else -> ""
+    }
+
+    private fun naarScherm(i: Intent) {
+        if (Scherm.gedeeldeTekst != null) Scherm.js("window.haalGedeeld && haalGedeeld()")
+        else scherm(i).let { if (it.isNotEmpty()) Scherm.js("location.hash='$it'") }
+    }
 
     /** Tekst die vanuit een andere app met Schaakreview is gedeeld. */
     private fun onthoudGedeeld(i: Intent?) {
-        if (i?.action == Intent.ACTION_SEND) gedeeldeTekst = i.getStringExtra(Intent.EXTRA_TEXT)
+        if (i?.action == Intent.ACTION_SEND) Scherm.gedeeldeTekst = i.getStringExtra(Intent.EXTRA_TEXT)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         onthoudGedeeld(intent)
-        if (gedeeldeTekst != null) web.evaluateJavascript("window.haalGedeeld && haalGedeeld()", null)
-        else if (scherm(intent).isNotEmpty()) web.evaluateJavascript("location.hash='#/oefenen'", null)
+        naarScherm(intent)
+    }
+
+    fun vraagMeldingen(code: Int) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), code)
+    }
+
+    /** Voor de voortgang van reviews vragen we het één keer. Zonder toestemming loopt de review ook door. */
+    fun vraagMeldingenEenmalig() {
+        val p = getSharedPreferences("app", MODE_PRIVATE)
+        if (p.getBoolean("meldingenGevraagd", false) || !zichtbaar) return
+        p.edit().putBoolean("meldingenGevraagd", true).apply()
+        vraagMeldingen(8)
     }
 
     override fun onRequestPermissionsResult(code: Int, namen: Array<out String>, uitslag: IntArray) {
@@ -99,101 +104,16 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(downloadKlaar)
-        web.destroy()
+        Scherm.ontkoppel(this)
         super.onDestroy()
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         // De app weet zelf waar terug naartoe gaat; op het beginscherm sluit hij.
-        web.evaluateJavascript("window.terugknop ? terugknop() : false") { if (it != "true") finish() }
-    }
-
-    inner class Telefoon {
-        /** Houdt het scherm aan zolang er een analyse loopt. */
-        @JavascriptInterface
-        fun wakker(aan: Boolean) = runOnUiThread {
-            if (aan) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-
-        @JavascriptInterface
-        fun herinnering(aan: Boolean, tijd: String) = runOnUiThread {
-            Herinnering.zet(this@MainActivity, aan, tijd)
-            if (aan && Build.VERSION.SDK_INT >= 33 &&
-                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
-        }
-
-        @JavascriptInterface
-        fun gedeeld(): String = (gedeeldeTekst ?: "").also { gedeeldeTekst = null }
-
-        @JavascriptInterface
-        fun klembord(): String = try {
-            getSystemService(ClipboardManager::class.java).primaryClip
-                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""
-        } catch (e: Exception) { "" }
-
-        @JavascriptInterface
-        fun kopieer(tekst: String) = runOnUiThread {
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Schaakreview", tekst))
-        }
-
-        @JavascriptInterface
-        fun trainingKlaar(dag: String) = Herinnering.klaar(this@MainActivity, dag)
-    }
-
-    private inner class Lader : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (request.url.host == HOST) return false
-            try { startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (ignored: Exception) { }
-            return true
-        }
-
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (request.url.host != HOST) return null
-            val pad = (request.url.encodedPath ?: "/").trimStart('/')
-            if (pad.startsWith("chesscom/")) return vanChessCom(pad.removePrefix("chesscom/"))
-            return try {
-                antwoord(200, "OK", soort(pad), assets.open("www/" + pad.ifEmpty { "index.html" }))
-            } catch (e: Exception) {
-                leeg(404, "Not Found")
-            }
-        }
-    }
-
-    private fun soort(pad: String) = when (pad.substringAfterLast('.')) {
-        "html", "" -> "text/html"
-        "js" -> "text/javascript"
-        "css" -> "text/css"
-        "json" -> "application/json"
-        "wasm" -> "application/wasm"
-        "svg" -> "image/svg+xml"
-        else -> "application/octet-stream"
-    }
-
-    private fun antwoord(code: Int, reden: String, type: String, data: InputStream) = WebResourceResponse(
-        type, if (type.startsWith("text/") || type == "application/json") "utf-8" else null,
-        code, reden, mapOf("Cache-Control" to "no-cache"), data
-    )
-
-    private fun leeg(code: Int, reden: String) =
-        antwoord(code, reden, "application/json", ByteArrayInputStream("{}".toByteArray()))
-
-    /** Draait op een achtergrondthread van de WebView. */
-    private fun vanChessCom(pad: String): WebResourceResponse {
-        if (!pad.startsWith("pub/player/")) return leeg(403, "Forbidden")
-        return try {
-            val c = URL("https://api.chess.com/$pad").openConnection() as HttpURLConnection
-            c.connectTimeout = 15000
-            c.readTimeout = 30000
-            c.setRequestProperty("User-Agent", AGENT)
-            c.setRequestProperty("Accept", "application/json")
-            val code = c.responseCode
-            if (code == 200) antwoord(200, "OK", "application/json", c.inputStream)
-            else { c.disconnect(); leeg(if (code in 400..599) code else 502, "Fout") }
-        } catch (e: Exception) {
-            leeg(503, "Geen verbinding")
+        web.evaluateJavascript("window.terugknop ? terugknop() : false") {
+            // Loopt er nog een review, dan blijft de app op de achtergrond staan.
+            if (it != "true") { if (ReviewService.loopt) moveTaskToBack(true) else finish() }
         }
     }
 

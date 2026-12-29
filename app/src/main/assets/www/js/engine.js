@@ -39,9 +39,12 @@ export class Pool {
   }
   eval(fen, o) {
     if (this.fout) return Promise.reject(this.fout);
-    return new Promise((goed, fout) => { this.rij.push({ fen, o: { nodes: 150000, multipv: 1, ...o }, goed, fout }); this.engines.forEach(e => this.volgende(e)); });
+    return new Promise((goed, fout) => { const t = { fen, o: { nodes: 150000, multipv: 1, ...o }, goed, fout }, i = t.o.laag ? -1 : this.rij.findIndex(x => x.o.laag);
+      i < 0 ? this.rij.push(t) : this.rij.splice(i, 0, t);          // wat je nu op het scherm doet gaat voor op reviews
+      this.engines.forEach(e => this.volgende(e)); });
   }
-  leeg() { this.rij.forEach(t => t.fout(new Error('gestopt'))); this.rij = []; }
+  /** Haalt wachtende taken weg, van één groep of allemaal. */
+  leeg(groep) { const weg = this.rij.filter(t => !groep || t.o.groep === groep); this.rij = this.rij.filter(t => !weg.includes(t)); weg.forEach(t => t.fout(new Error('gestopt'))); }
   stop() { this.leeg(); this.engines.forEach(e => e.stop()); }
 }
 

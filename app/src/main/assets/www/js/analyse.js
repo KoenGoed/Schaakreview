@@ -156,13 +156,13 @@ export function beoordeel(partij, evals) {
 }
 
 /** Volledige analyse. pool.eval(fen, {nodes, multipv}) -> {lijnen:[{cp|mate, pv}]} */
-export async function analyseer(pgn, pool, { nodes = 150000, voortgang = () => {}, stop = () => false } = {}) {
+export async function analyseer(pgn, pool, { nodes = 150000, voortgang = () => {}, stop = () => false, groep = null } = {}) {
   const partij = leesPartij(pgn);
   if (!partij.zetten.length) throw new Error('Deze partij heeft geen zetten.');
   const fens = [partij.start, ...partij.zetten.map(z => z.fen)];
   let klaar = 0;
   const evals = await Promise.all(fens.map(async fen => {
-    const e = eindstand(new Chess(fen)) || await pool.eval(fen, { nodes, multipv: 2 });
+    const e = eindstand(new Chess(fen)) || await pool.eval(fen, { nodes, multipv: 2, groep, laag: !!groep });
     if (stop()) throw new Error('gestopt');
     voortgang(++klaar / fens.length);
     return e;

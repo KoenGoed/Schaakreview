@@ -66,3 +66,4 @@ ul{margin:0;padding-left:20px}li{margin-bottom:8px}
 #uit>.beter:first-child{border-top:0;margin-top:0}
 textarea{width:100%;border-radius:12px;border:1px solid var(--lijn);background:var(--vlak);color:var(--tekst);font:14px/1.4 ui-monospace,monospace;padding:12px;resize:vertical}textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .regel{background:var(--vlak);border-radius:10px;padding:10px 12px;font-weight:600}
+#rijlijn{position:fixed;top:0;left:0;height:3px;width:0;background:var(--accent);z-index:40;transition:width .3s}

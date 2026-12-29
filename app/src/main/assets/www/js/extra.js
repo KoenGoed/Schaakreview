@@ -99,7 +99,7 @@ export async function toonSpel(id, ply) {
   if (!p || !r) { app.innerHTML = '<div class="blad leeg">Deze partij is niet gevonden.</div>'; return; }
   const begin = ply ? r.zetten[ply - 1].fen : r.start, ik = p.kleur, kant = ik === 'w' ? 'white' : 'black';
   let c, zetten, evals, niveau = inst.lees('niveau', 2), denkt = false, ronde = 0, klaar = false, kijkt = false, laatst = null;
-  S.opruimen.push(() => { ronde++; browserPool().then(x => x.leeg()).catch(() => {}); });
+  S.opruimen.push(() => { ronde++; browserPool().then(x => x.leeg('spel')).catch(() => {}); });
   app.innerHTML = `<div class="blad smal">${kop('Uitspelen')}</div><div class="bordrij"><div class="meter ${kant === 'black' ? 'om' : ''}"><i id="mt"></i></div><div class="bord"><div id="b"></div></div></div><div class="uit"><div id="st" aria-live="polite" style="min-height:34px"></div><div id="uit" aria-live="polite"></div><div class="knoppen"><button class="knop stil" data-doe="terugzet">Zet terug</button><button class="knop stil" data-doe="opnieuw">Opnieuw</button></div><h2>Niveau van Stockfish</h2><div class="niveau" id="nv"></div></div>`;
   const bord = maakBord($('#b'), { orientation: kant, fen: begin, movable: { free: false, color: undefined, showDests: true, events: { after: speel } }, premovable: { enabled: false } });
   const status = h => { if ($('#st')) $('#st').innerHTML = h; };
@@ -108,7 +108,7 @@ export async function toonSpel(id, ply) {
   const oordeel = k => k > 0.85 ? 'Je staat gewonnen.' : k > 0.62 ? 'Je staat beter.' : k > 0.38 ? 'De stelling is ongeveer gelijk.' : k > 0.15 ? 'Je staat minder.' : 'Je staat verloren.';
   function voegToe(m) {
     zetten.push({ san: m.san, uci: uciVan(m), van: m.from, naar: m.to, stuk: m.piece, geslagen: m.captured || null, kleur: m.color, fen: m.after, klok: null });
-    const e = (async () => eindstand(new Chess(m.after)) || (await browserPool()).eval(m.after, { nodes: Math.min(diepte(), 150000), multipv: 2 }))(); e.catch(() => {}); evals.push(e);
+    const e = (async () => eindstand(new Chess(m.after)) || (await browserPool()).eval(m.after, { nodes: Math.min(diepte(), 150000), multipv: 2, groep: 'spel' }))(); e.catch(() => {}); evals.push(e);
   }
   /** Beoordeelt alles tot nu toe, zodat ook gemiste kansen en offers kloppen, en toont jouw laatste zet en die van Stockfish. */
   async function beoordeelNu(nr) {
@@ -140,7 +140,7 @@ export async function toonSpel(id, ply) {
       if (c.turn() !== ik) {
         denkt = true; stand(); status('<p class="zacht">Stockfish denkt na…</p>');
         const eerst = zetten.length ? beoordeelNu(nr) : null, [, vaardig, nodes] = NIVEAUS[niveau];
-        const [e] = await Promise.all([(await browserPool()).eval(c.fen(), { nodes, multipv: 1, niveau: vaardig }), wacht(500)]); await eerst; if (nr !== ronde) return;
+        const [e] = await Promise.all([(await browserPool()).eval(c.fen(), { nodes, multipv: 1, niveau: vaardig, groep: 'spel' }), wacht(500)]); await eerst; if (nr !== ronde) return;
         denkt = false; const u = e.zet, m = zetIn(c, u.slice(0, 2), u.slice(2, 4), u[4]); voegToe(m); stand();
         if (afgelopen()) return await beoordeelNu(nr);
         status(`<p style="font-size:18px"><b>Stockfish speelt ${fig(m.san)}.</b> Jij bent aan zet.</p>`);
@@ -191,7 +191,7 @@ export async function toonVasteFouten(reviewReeks) {
   const rev = new Map(rs.map(r => [r.id, r])), mijn = ps.filter(p => vfKlasse === 'alle' || p.klasse === vfKlasse).sort((a, b) => b.eind - a.eind), paren = mijn.filter(p => rev.has(p.id)).map(p => [p, rev.get(p.id)]), nog = mijn.filter(p => !rev.has(p.id));
   const soort = vfKlasse === 'alle' ? '' : (KLASSE[vfKlasse] || vfKlasse).toLowerCase();
   const top = `<div class="blad">${kop('Mijn vaste fouten')}<div class="chips">${[...klassen, ...(klassen.length > 1 ? ['alle'] : [])].map(k => `<button class="chip ${k === vfKlasse ? 'aan' : ''}" aria-pressed="${k === vfKlasse}" data-doe="vk" data-w="${k}">${k === 'alle' ? 'Alles' : KLASSE[k] || k}</button>`).join('')}</div>`;
-  const reeks = nog.length ? `<div class="vlak" style="margin:12px 0" id="reeks"><p>${nog.length === 1 ? 'Eén partij is' : `${nog.length} partijen zijn`} nog niet gereviewd.${paren.length < 5 ? ' Met minstens 5 reviews kan de app patronen zoeken, hoe meer hoe beter.' : ''}</p><button class="knop ${paren.length < 5 ? '' : 'stil'}" data-doe="reeks">Review ${nog.length === 1 ? 'deze partij' : 'ze allemaal'}</button><p class="zacht klein" style="margin:10px 0 0">Laat de app open tijdens het reviewen. Stoppen mag, wat klaar is blijft bewaard.</p></div>` : '';
+  const reeks = nog.length ? `<div class="vlak" style="margin:12px 0" id="reeks"><p>${nog.length === 1 ? 'Eén partij is' : `${nog.length} partijen zijn`} nog niet gereviewd.${paren.length < 5 ? ' Met minstens 5 reviews kan de app patronen zoeken, hoe meer hoe beter.' : ''}</p><button class="knop ${paren.length < 5 ? '' : 'stil'}" data-doe="reeks">Review ${nog.length === 1 ? 'deze partij' : 'ze allemaal'}</button><p class="zacht klein" style="margin:10px 0 0">Dit loopt door als je iets anders doet of je scherm uitzet.</p></div>` : '';
   Object.assign(S.acties, { vk: k => { vfKlasse = k; toonVasteFouten(reviewReeks); }, reeks: () => reviewReeks(nog) });
   if (paren.length < 5) { app.innerHTML = `${top}${reeks || '<div class="leeg">Speel eerst minstens 5 partijen van dit type.</div>'}</div>`; return; }
   app.innerHTML = `${top}<div class="leeg" id="vb" role="status">Patronen zoeken…</div></div>`;

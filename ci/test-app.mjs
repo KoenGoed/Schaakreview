@@ -1,7 +1,8 @@
 // Bestuurt de WebView op de nagemaakte telefoon. Meldt alleen aantallen; schermfoto's zijn van een openbaar account, niet van Koen.
 import { execSync } from 'node:child_process';
 const sh = c => execSync(c, { encoding: 'utf8' }), slaap = ms => new Promise(r => setTimeout(r, ms));
-let fouten = 0; const zeg = (t, ok = true) => { if (!ok) fouten++; console.log(`::${ok ? 'notice' : 'error'}::${t}`); };
+let fouten = 0; const regels = [], zeg = (t, ok = true) => { if (!ok) fouten++; regels.push((ok ? 'ok   ' : 'FOUT ') + t); console.log(regels.at(-1)); };
+process.on('exit', () => console.log(`::${fouten ? 'error' : 'notice'}::${regels.join('%0A')}`));
 const doel = (await (await fetch('http://127.0.0.1:9222/json')).json()).find(x => x.url.includes('appassets')), ws = new WebSocket(doel.webSocketDebuggerUrl), open = new Map(); let nr = 0;
 await new Promise((ok, nee) => { ws.onopen = ok; ws.onerror = nee; });
 ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) open.get(m.id)?.(m); else if (m.method === 'Runtime.exceptionThrown') zeg('JS: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 300), false); };
@@ -40,6 +41,17 @@ try {
   await naar('#/openingen'); zeg('Openingen: ' + await tot("document.querySelector('[data-doe=kies]')", 90), await js("return !!document.querySelector('[data-doe=kies]')")); await klik('[data-doe=kies]'); await tot("document.querySelector('[data-doe=toon]')", 20); foto('5-opening');
   await naar('#/statistieken'); await tot("document.querySelector('.groot')", 30); await slaap(500); foto('6-statistieken');
   await naar('#/oefenen'); await tot("document.querySelector('[data-doe=dag]')", 10); foto('7-oefenen');
+  // reviews op de achtergrond: app uit beeld, scherm uit, app weggeveegd
+  const aantalR = () => js("return (await (await import('/js/db.js')).alles('reviews')).length"), dienst = () => /ReviewService/.test(sh('adb shell dumpsys activity services nl.koen.schaakreview'));
+  sh('adb shell pm grant nl.koen.schaakreview android.permission.POST_NOTIFICATIONS');
+  await js("localStorage.setItem('nodes','60000')"); await naar('#/vastefouten'); await tot("document.querySelector('[data-doe=vk][data-w=alle]')", 15); await klik('[data-doe=vk][data-w=alle]'); await slaap(1500);
+  const r0 = await aantalR(); await klik('[data-doe=reeks]'); await slaap(6000); foto('c-reeks'); zeg('Dienst loopt: ' + dienst(), dienst());
+  sh('adb shell input keyevent 3'); sh('adb shell input keyevent 223'); await slaap(60000); const r1 = await aantalR(); await slaap(300000); const r2 = await aantalR();
+  sh('adb shell input keyevent 224'); await slaap(500); sh('adb shell wm dismiss-keyguard'); sh('adb shell cmd statusbar expand-notifications'); await slaap(1500); foto('d-melding'); sh('adb shell cmd statusbar collapse');
+  const taak = (sh('adb shell am stack list').match(/taskId=(\d+): nl\.koen\.schaakreview/) || [])[1]; if (taak) sh('adb shell am stack remove ' + taak); await slaap(60000);
+  let r3 = -1; try { r3 = await aantalR(); } catch {} const weg = !/nl\.koen\.schaakreview\/\.MainActivity/.test(sh('adb shell am stack list'));
+  zeg(`Achtergrond: ${r0} -> ${r1} na 1 min -> ${r2} na 6 min -> ${r3} na wegvegen (taak weg: ${weg})`, r1 > r0 && r2 > r1 + 2 && r3 > r2 && weg);
+  sh('adb shell am start -W -n nl.koen.schaakreview/.MainActivity'); await slaap(3000); foto('e-terug'); await js('stopReviews()'); await slaap(3000); zeg('Dienst gestopt: ' + !dienst(), !dienst());
   // melding: toestemming geven, herinnering over 1 à 2 minuten
   sh('adb shell pm grant nl.koen.schaakreview android.permission.POST_NOTIFICATIONS');
   const d = sh('adb shell date +%H:%M -d @$(( $(adb shell date +%s | tr -d "\\r") + 90 ))').trim();

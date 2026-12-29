@@ -2,9 +2,10 @@ import { Chess } from '../lib/chess.js';
 import { alles, haal, zetNeer, wis, inst } from './db.js';
 import { synchroniseer, onderweg, plak, REDEN } from './api.js';
 import { browserPool } from './engine.js';
-import { analyseer, LABELS, SLECHT, kans } from './analyse.js';
+import { vraagReview, stopReviews, luister, rijStand, hervat } from './rij.js';
+import { LABELS, SLECHT, kans } from './analyse.js';
 import { uitleg, THEMAS, fig, lijn } from './uitleg.js';
-import { eigenFouten, bereken } from './stats.js';
+import { bereken } from './stats.js';
 import { verwerk, isKlaar, isBeurt, dagset, dagsleutel, reeksNu, reeksKlaar, tijden, TEMPO, tijdStat, ECHT_FOUT } from './logica.js';
 import { toonToets } from './toets.js';
 import { toonOpeningen, toonTrainer, toonSpel, toonWeek, toonVasteFouten, metTheorie, grafiek, grafiekKlik } from './extra.js';
@@ -36,7 +37,7 @@ async function toonPartijen(status = '') {
     const a = rev.get(p.id)?.nauwkeurig[p.kleur];
     html += `<button class="rij" data-doe="open" data-w="${esc(p.id)}"><span class="uitslag ${p.uitslag}">${{ w: 'W', v: 'V', r: '½' }[p.uitslag]}</span>
       <span class="mid"><span><b>${esc(p.teg.naam)}</b> <span class="zacht num">${p.teg.rating}</span></span><span class="zacht klein">${KLASSE[p.klasse] || p.klasse}, ${esc(p.opening)}</span></span>
-      <span class="rechts">${a != null ? `<span class="score num">${nl(a)}</span>` : '<span class="pil">Review</span>'}</span></button>`;
+      <span class="rechts">${a != null ? `<span class="score num">${nl(a)}</span>` : `<span class="pil num" data-pil="${esc(p.id)}">Review</span>`}</span></button>`;
   }
   const chip = (g, w, n, aan) => `<button class="chip ${aan ? 'aan' : ''}" aria-pressed="${aan}" data-doe="${g}" data-w="${w}">${n}</button>`;
   app.innerHTML = `<div class="blad"><div class="kop"><h1>Partijen</h1>${icoonKnop('plak', 'plus', 'Partij plakken')}${icoonKnop('sync', 'ververs', 'Nieuwe partijen ophalen')}${icoonKnop('inst', 'tandwiel', 'Instellingen')}</div>
@@ -44,6 +45,7 @@ async function toonPartijen(status = '') {
     <div id="syncstatus" class="klein zacht" role="status">${esc(bezigSync ? 'Partijen ophalen…' : status)}</div>${ow ? `<div class="vlak" style="margin-bottom:4px"><p>Je speelde ${dagsleutel(owd) === dagsleutel() ? '' : 'gisteren '}om ${owd.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' })} nog ${KLASSE[ow.klasse].toLowerCase()}.</p><p class="zacht klein">Chess.com heeft die partij nog niet vrijgegeven. Dat kan tot 12 uur duren, daarna komt hij vanzelf binnen.</p><button class="knop stil" data-doe="plak">Nu al reviewen met PGN</button></div>` : ''}${html || `<div class="leeg">${ps.length ? 'Geen partijen met dit filter.' : bezigSync ? '' : `Nog geen partijen van ${esc(naamInst())}.<button class="knop" data-doe="sync">Partijen ophalen</button>`}</div>`}
     ${lijst.length > aantal ? '<div class="knoppen"><button class="knop stil" data-doe="meer">Meer tonen</button></div>' : ''}</div>`;
   Object.assign(S.acties, { open: id => ga('#/partij/' + encodeURIComponent(id)), plak: () => ga('#/plak'), sync: () => sync(true), inst: () => ga('#/instellingen'), fk: w => { filterK = w; toonPartijen(); }, fu: w => { filterU = filterU === w ? 'alle' : w; toonPartijen(); }, meer: () => { aantal += 60; toonPartijen(); } });
+  toonRij();
 }
 
 // ---------- Partij plakken ----------
@@ -64,14 +66,6 @@ const kopTerug = t => `<div class="kop">${icoonKnop('terug', 'terug', 'Terug')}<
 window.haalGedeeld = () => { const t = window.Telefoon?.gedeeld?.(); if (!t) return false; gedeeld = t; if (location.hash === '#/plak') toonRoute(); else ga('#/plak'); return true; };
 
 // ---------- Analyse ----------
-async function maakReview(p, voortgang, stop) {
-  wakker(true);
-  try {
-    const r = await analyseer(p.pgn, await browserPool(), { nodes: diepte(), voortgang, stop });
-    r.id = p.id; r.nodes = diepte(); r.fouten = eigenFouten(r, p.kleur);
-    await zetNeer('reviews', r); return r;
-  } finally { wakker(false); }
-}
 const duur = s => s < 60 ? `${nl(s, s < 10 ? 1 : 0)} s` : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const tijdZin = x => `<p class="klein ${ECHT_FOUT.includes(x.label) && x.tempo !== 'normaal' ? '' : 'zacht'}">${{ nood: 'Tijdnood: je had', snel: 'Snel gezet: je had', lang: 'Lang nagedacht: je had', normaal: 'Je had' }[x.tempo]} nog ${duur(x.voor)} en gebruikte ${duur(x.gebruikt)}.</p>`;
 function tijdBlok(t) {
@@ -85,12 +79,17 @@ async function toonPartij(id, plyStart) {
   const kop = `<div class="blad smal"><div class="kop">${icoonKnop('terug', 'terug', 'Terug')}<h1 class="een">${{ w: 'Gewonnen', v: 'Verloren', r: 'Remise' }[p.uitslag]} <span class="zacht" style="font-weight:400">door ${REDEN[p.reden] || p.reden}</span></h1>${r ? icoonKnop('draai', 'draai', 'Bord omdraaien') : ''}</div></div>`;
   S.acties.terug = () => history.length > 1 ? history.back() : ga('#/partijen');
   if (!r) {
-    let weg = false; S.opruimen.push(() => { weg = true; browserPool().then(x => x.leeg()).catch(() => {}); });
-    app.innerHTML = kop + `<div class="blad"><p><b>${esc(p.teg.naam)}</b> <span class="zacht">${esc(p.opening)}</span></p><div class="bordrij"><div class="bord"><div id="b"></div></div></div><div style="padding:20px 0"><p id="vt" role="status">Partij analyseren… 0%</p><div class="balk"><i id="vb" style="width:0"></i></div></div></div>`;
-    const b = maakBord($('#b'), { viewOnly: true, orientation: p.kleur === 'w' ? 'white' : 'black' });
-    try { r = await maakReview(p, v => { if (weg) return; const x = Math.round(v * 100); $('#vt').textContent = `Partij analyseren… ${x}%`; $('#vb').style.width = x + '%'; }, () => weg); }
-    catch (e) { if (!weg) { $('#vt').textContent = e.message; $('#vb').parentNode.remove(); } return; }
-    if (weg) return; return toonPartij(id, plyStart);
+    app.innerHTML = kop + `<div class="blad"><p><b>${esc(p.teg.naam)}</b> <span class="zacht">${esc(p.opening)}</span></p><div class="bordrij"><div class="bord"><div id="b"></div></div></div><div style="padding:20px 0"><p id="vt" role="status">Partij analyseren… 0%</p><div class="balk"><i id="vb" style="width:0"></i></div><p class="zacht klein" id="vh" style="margin-top:12px">Je kunt intussen iets anders doen, de review loopt door.</p></div></div>`;
+    maakBord($('#b'), { viewOnly: true, orientation: p.kleur === 'w' ? 'white' : 'black' });
+    S.opruimen.push(luister((soort, x, st) => {
+      if (mij !== S.beurt) return;
+      if (soort === 'voortgang' && st.id === id) { const v = Math.round(st.v * 100); $('#vt').textContent = `Partij analyseren… ${v}%`; $('#vb').style.width = v + '%'; }
+      if (soort === 'klaar' && x.id === id) toonPartij(id, plyStart);
+      if (soort === 'fout' && x.id === id) { $('#vt').textContent = x.tekst; $('#vb').parentNode.remove(); $('#vh').remove(); }
+      if (soort === 'einde' && $('#vb')) { $('#vt').textContent = 'De review is gestopt.'; $('#vh').innerHTML = '<button class="knop stil" data-doe="weer">Review opnieuw starten</button>'; }
+    }));
+    S.acties.weer = () => toonPartij(id, plyStart);
+    vraagReview([id], true); return;
   }
   const tijd = tijden(r, p.tc, p.kleur), tijdBij = new Map((tijd?.zetten || []).map(x => [x.i, x]));
   let ply = plyStart ?? 0, tab = plyStart != null ? 'zetten' : 'overzicht', kant = p.kleur === 'w' ? 'white' : 'black', bord = null, demo = null;
@@ -266,14 +265,21 @@ async function toonStatistieken() {
   Object.assign(S.acties, { sk: w => { statK = w; toonStatistieken(); }, thema: t => ga('#/oefen/thema/' + t), reeks: () => reviewReeks(nog.slice(0, 10)), vast: () => ga('#/vastefouten'), week: () => ga('#/week'), openingen: () => ga('#/openingen') });
   grafiekKlik('gr', rat, 0); grafiekKlik('ga', acc, 1);
 }
-async function reviewReeks(lijst) {
-  const mij = S.beurt; let stop = false; const el = $('#reeks'); S.opruimen.push(() => { stop = true; browserPool().then(x => x.leeg()).catch(() => {}); });
-  el.innerHTML = '<p id="rt" role="status"></p><div class="balk"><i id="rb" style="width:0"></i></div><div class="knoppen"><button class="knop stil" data-doe="stopreeks">Stoppen</button></div>'; S.acties.stopreeks = () => toonRoute();
-  for (let i = 0; i < lijst.length && !stop; i++) {
-    try { await maakReview(lijst[i], v => { if (!stop && $('#rt')) { $('#rt').textContent = `Partij ${i + 1} van ${lijst.length}, tegen ${lijst[i].teg.naam}`; $('#rb').style.width = (i + v) / lijst.length * 100 + '%'; } }, () => stop); } catch (e) { if (stop) return; meld(e.message); if (/engine/.test(e.message)) break; }
-  }
-  if (!stop && mij === S.beurt) toonRoute();
+const reviewReeks = lijst => { vraagReview(lijst.map(p => p.id)); toonRij(); };
+/** Toont de lopende wachtrij in het reviewblok van dit scherm, en als dunne lijn bovenaan elk scherm. */
+function toonRij() {
+  const st = rijStand(), lijn = $('#rijlijn'); lijn.style.width = st.actief ? Math.max(2, st.deel * 100) + '%' : '0';
+  document.querySelectorAll('[data-pil]').forEach(e => { const id = e.dataset.pil; e.textContent = id === st.id ? Math.round(st.v * 100) + '%' : st.wacht.includes(id) ? 'Wacht' : 'Review'; });
+  const el = $('#reeks'); if (!el || !st.actief) return;
+  if (!$('#rt')) { el.innerHTML = '<p id="rt" role="status"></p><div class="balk"><i id="rb" style="width:0"></i></div><p class="zacht klein" style="margin:10px 0 0">Dit loopt door als je iets anders doet of je scherm uitzet.</p><div class="knoppen"><button class="knop stil" data-doe="stopreeks">Stoppen</button></div>'; S.acties.stopreeks = stopReviews; }
+  $('#rt').textContent = `Review ${Math.min(st.klaar + 1, st.totaal)} van ${st.totaal}${st.naam ? `, tegen ${st.naam}` : ''}`; $('#rb').style.width = st.deel * 100 + '%';
 }
+luister((soort, x) => {
+  toonRij();
+  if (soort === 'klaar') { const e = document.querySelector(`[data-pil="${CSS.escape(x.id)}"]`); if (e) haal('partijen', x.id).then(p => { e.outerHTML = `<span class="score num">${nl(x.nauwkeurig[p.kleur])}</span>`; }); }
+  if (soort === 'fout') meld(x.tekst);
+  if (soort === 'einde') { if (x.gelukt > 1) meld(`${x.gelukt} reviews klaar`); if (/^#\/(statistieken|vastefouten|week)/.test(location.hash)) toonRoute(); }
+});
 
 // ---------- Instellingen ----------
 async function toonInstellingen() {
@@ -286,8 +292,8 @@ async function toonInstellingen() {
   $('#ht')?.addEventListener('change', e => { if (!e.target.value) return; const h = { aan: true, tijd: e.target.value }; inst.zet('herinnering', h); Telefoon.herinnering(true, h.tijd); meld('Herinnering om ' + h.tijd); });
   let zeker = false;
   Object.assign(S.acties, { terug: () => history.length > 1 ? history.back() : ga('#/partijen'), her: () => { const h = { ...her, aan: !her.aan }; inst.zet('herinnering', h); Telefoon.herinnering(h.aan, h.tijd); toonInstellingen(); }, diep: w => { inst.zet('nodes', +w); toonInstellingen(); },
-    naam: async () => { const v = $('#nm').value.trim(); if (!v) return meld('Vul een gebruikersnaam in'); if (v.toLowerCase() !== naamInst().toLowerCase()) { await wis('partijen'); await wis('reviews'); try { localStorage.removeItem('sync:' + v.toLowerCase()); } catch {} } inst.zet('naam', v); ga('#/partijen'); laatsteSync = 0; sync(true); },
-    wis: async (w, k) => { if (!zeker) { zeker = true; k.textContent = 'Zeker weten? Tik nog een keer'; return; } await wis('reviews'); meld('Reviews gewist'); toonInstellingen(); } });
+    naam: async () => { const v = $('#nm').value.trim(); if (!v) return meld('Vul een gebruikersnaam in'); if (v.toLowerCase() !== naamInst().toLowerCase()) { stopReviews(); await wis('partijen'); await wis('reviews'); try { localStorage.removeItem('sync:' + v.toLowerCase()); } catch {} } inst.zet('naam', v); ga('#/partijen'); laatsteSync = 0; sync(true); },
+    wis: async (w, k) => { if (!zeker) { zeker = true; k.textContent = 'Zeker weten? Tik nog een keer'; return; } stopReviews(); await wis('reviews'); meld('Reviews gewist'); toonInstellingen(); } });
 }
 
 // ---------- Navigatie ----------
@@ -295,10 +301,10 @@ function toonRoute() {
   while (S.opruimen.length) S.opruimen.pop()(); S.acties = { nav: r => ga('#/' + r) }; scrollTo(0, 0);
   const d = location.hash.slice(2).split('/').map(decodeURIComponent);
   const f = { partij: () => toonPartij(d[1], d[2] ? +d[2] : undefined), oefenen: toonOefenen, oefen: () => toonOefening(d[1], d[2], d[3]), statistieken: toonStatistieken, instellingen: toonInstellingen, plak: toonPlak, vastefouten: () => toonVasteFouten(reviewReeks), toets: () => toonToets({ eigenOef, oefenSet, gedaan, markeer, datum }), openingen: toonOpeningen, opening: () => toonTrainer(d[1], d[2]), spel: () => toonSpel(d[1], +d[2]), week: () => toonWeek(+(d[1] || 0), reviewReeks) }[d[0]] || (() => toonPartijen());
-  return Promise.resolve(f()).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
+  return Promise.resolve(f()).then(toonRij).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
 }
 addEventListener('hashchange', toonRoute);
 window.terugknop = () => { if (/^(#\/(partijen)?)?$/.test(location.hash)) return false; history.length > 1 ? history.back() : ga('#/partijen'); return true; };
 window.meldingGeweigerd = () => { inst.zet('herinnering', { ...inst.lees('herinnering', { tijd: '19:00' }), aan: false }); meld('Meldingen staan uit voor deze app'); if (location.hash === '#/instellingen') toonInstellingen(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(false); });
-await toonRoute(); sync(false); window.haalGedeeld();
+await toonRoute(); hervat(); sync(false); window.haalGedeeld();
