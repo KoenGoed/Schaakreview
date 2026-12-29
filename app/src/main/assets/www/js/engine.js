@@ -26,12 +26,13 @@ export class Pool {
     for (const r of String(tekst).split('\n')) {
       if (r.startsWith('readyok')) { e.klaar = true; this.volgende(e); }
       else if (r.startsWith('info')) e.regels.push(r);
-      else if (r.startsWith('bestmove') && e.taak) { const t = e.taak; e.taak = null; t.goed({ lijnen: ontleed(e.regels) }); this.volgende(e); }
+      else if (r.startsWith('bestmove') && e.taak) { const t = e.taak; e.taak = null; t.goed({ lijnen: ontleed(e.regels), zet: r.split(' ')[1] }); this.volgende(e); }
     }
   }
   volgende(e) {
     if (!e.klaar || e.taak || !this.rij.length) return;
     const t = e.taak = this.rij.shift(); e.regels = [];
+    e.stuur('setoption name Skill Level value ' + (t.o.niveau ?? 20));
     e.stuur('setoption name MultiPV value ' + t.o.multipv);
     e.stuur('position fen ' + t.fen);
     e.stuur('go nodes ' + t.o.nodes);

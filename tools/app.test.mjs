@@ -34,3 +34,33 @@ test('oefeningen kloppen', () => {
   assert.ok(s.length > 50);
   for (const o of s) { const c = new Chess(o.f); assert.equal(o.z.length % 2, 1); o.z.forEach(u => c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] })); assert.ok(THEMAS[o.t]); }
 });
+const L = await import('../app/src/main/assets/www/js/logica.js');
+test('fouten komen terug tot ze twee keer goed zijn', () => {
+  const nu = +new Date(2026, 0, 10, 12), d = L.DAG; let g = L.verwerk(undefined, false, nu);
+  assert.equal(L.isBeurt(g, nu), false); assert.equal(L.isBeurt(g, nu + 2 * d), true);
+  assert.deepEqual(L.verwerk(g, true, nu + 1000), g);
+  g = L.verwerk(g, true, nu + 2 * d); assert.equal(L.isKlaar(g), false); assert.equal(L.isBeurt(g, nu + 7 * d), true);
+  g = L.verwerk(g, true, nu + 7 * d); assert.equal(L.isKlaar(g), true);
+  assert.ok(L.isKlaar(L.verwerk(undefined, true))); assert.ok(L.isKlaar(1)); assert.ok(L.isBeurt(0));
+});
+test('reeks van dagen', () => {
+  const a = new Date(2026, 2, 28, 20), b = new Date(2026, 2, 29, 9), c = new Date(2026, 3, 2);
+  let r = L.reeksKlaar(null, a); r = L.reeksKlaar(r, b); assert.equal(r.n, 2); assert.equal(L.reeksKlaar(r, b).n, 2); assert.equal(L.reeksNu(r, c), 0);
+});
+test('tijdgebruik', () => {
+  const z = (kleur, klok, label = 'goed') => ({ kleur, klok, label });
+  const r = { zetten: [z('w', '0:10:00'), z('b', '0:09:55'), z('w', '0:09:50'), z('b', '0:09:45.5'), z('w', '0:00:40'), z('b', '0:09:40'), z('w', '0:00:35')] };
+  const t = L.tijden(r, '600+5', 'w'); assert.deepEqual(t.zetten.map(x => x.gebruikt), [5, 15, 555, 10]); assert.equal(t.zetten[2].tempo, 'lang'); assert.equal(t.zetten[3].tempo, 'nood');
+  assert.equal(L.tijden(r, '1/86400', 'w'), null);
+});
+test('theorie en afwijking', () => {
+  const t = L.theorie('[Event "x"]\n\n1. e4 {[%clk 0:09:58]} 1... e5 2. Nf3 Nc6 3. Bc4 h5 4. d3 *', 'b');
+  assert.equal(t.fam, 'Italian Game'); assert.equal(t.af.san, 'h5'); assert.equal(t.af.zet, 3); assert.ok(L.theorieZetten(t.af.fen).some(x => x.san === 'Bc5'));
+  assert.equal(L.theorie('1. e4 e5 2. Nf3 Nc6 3. Bc4 h5', 'w').af, null);
+});
+test('week loopt van maandag tot en met zondag', () => {
+  assert.equal(L.weekStart(new Date(2026, 11, 29)).getDate(), 28); assert.equal(L.weekStart(new Date(2026, 11, 27)).getDate(), 21);
+  const p = (d, u, rating) => ({ id: '' + d + u, eind: +new Date(2026, 11, d, 12) / 1000, uitslag: u, klasse: 'rapid', kleur: 'w', ik: { rating } });
+  const ps = [p(21, 'v', 800), p(22, 'v', 792), p(23, 'w', 800), p(28, 'w', 808), p(29, 'w', 816), p(30, 'w', 824)], n = L.week(ps, new Map(), new Date(2026, 11, 28)), v = L.week(ps, new Map(), new Date(2026, 11, 21));
+  assert.deepEqual([n.n, n.rating.rapid.van, n.rating.rapid.naar], [3, 800, 824]); assert.equal(L.vergelijk(n, v).beter.length, 2);
+});

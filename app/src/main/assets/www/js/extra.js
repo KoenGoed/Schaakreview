@@ -1,0 +1,154 @@
+// Openingstrainer, uitspelen tegen Stockfish, weekoverzicht en grafieken.
+import { Chess } from '../lib/chess.js';
+import { alles, haal, zetNeer, inst } from './db.js';
+import { browserPool } from './engine.js';
+import { kans, opening } from './analyse.js';
+import { fig } from './uitleg.js';
+import { theorie, theorieZetten, openingLijst, boom, weekStart, week, vergelijk } from './logica.js';
+import { $, app, esc, nl, KLASSE, icoonKnop, ic as icoon, meld, S, ga, nav, beurtVan, pijl, doelen, maakBord } from './ui.js';
+
+const terug = naar => () => history.length > 1 ? history.back() : ga(naar);
+const kop = (t, rechts = '') => `<div class="kop">${icoonKnop('terug', 'terug', 'Terug')}<h1 class="een">${t}</h1>${rechts}</div>`;
+const pct = x => Math.round(x * 100) + '%';
+const zetIn = (c, van, naar, promo) => c.move({ from: van, to: naar, promotion: promo || 'q' });
+const uciVan = m => m.from + m.to + (m.promotion || '');
+const wacht = ms => new Promise(r => setTimeout(r, ms));
+
+/** Zoekt één keer per partij op tot waar de theorie gevolgd is, en bewaart dat. */
+export async function metTheorie(ps, stap = () => {}) {
+  const nieuw = ps.filter(p => !p.th || p.thv !== 1);
+  for (let i = 0; i < nieuw.length; i++) { nieuw[i].th = theorie(nieuw[i].pgn, nieuw[i].kleur); nieuw[i].thv = 1; if (i % 15 === 14) { stap(i / nieuw.length); await wacht(0); } }
+  if (nieuw.length) await zetNeer('partijen', nieuw);
+  return ps;
+}
+
+// ---------- Grafiek ----------
+const schaal = (r, dec) => {
+  const ys = r.map(q => q.y), lo = Math.min(...ys), hi = Math.max(...ys), stap = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500].find(s => Math.ceil(hi / s) * s - Math.floor(lo / s) * s <= s * 3) || 1000;
+  let min = Math.floor(lo / stap) * stap, max = Math.ceil(hi / stap) * stap; if (min === max) max = min + stap;
+  const x0 = r[0].x, x1 = r.at(-1).x || 1;
+  return { min, max, stap, X: q => 40 + (x1 === x0 ? 0.5 : (q.x - x0) / (x1 - x0)) * 350, Y: v => 118 - (v - min) / (max - min) * 106 };
+};
+const dag = x => new Date(x * 1000).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' });
+export function grafiek(id, r, dec) {
+  const s = schaal(r, dec), lijnen = []; for (let v = s.min; v <= s.max + 1e-9; v += s.stap) lijnen.push(v);
+  return `<svg id="${id}" viewBox="0 0 400 142" width="100%" style="touch-action:pan-y" role="img" aria-label="Verloop van ${nl(r[0].y, dec)} naar ${nl(r.at(-1).y, dec)}">${lijnen.map(v => `<line x1="40" x2="396" y1="${s.Y(v)}" y2="${s.Y(v)}" stroke="#343a40"/><text x="34" y="${s.Y(v) + 4}" text-anchor="end" font-size="12" fill="#a4a9ab">${v}</text>`).join('')}<text x="40" y="138" font-size="12" fill="#a4a9ab">${dag(r[0].x)}</text><text x="390" y="138" text-anchor="end" font-size="12" fill="#a4a9ab">${dag(r.at(-1).x)}</text><polyline points="${r.map(q => `${s.X(q).toFixed(1)},${s.Y(q.y).toFixed(1)}`).join(' ')}" fill="none" stroke="#e6b450" stroke-width="2" stroke-linejoin="round"/><circle r="6" cx="${s.X(r.at(-1))}" cy="${s.Y(r.at(-1).y)}" fill="#e6b450" stroke="#15181b" stroke-width="2"/></svg><div class="klein zacht" id="${id}t">Nu <b class="num" style="color:var(--tekst)">${nl(r.at(-1).y, dec)}</b>. Tik op de lijn voor een partij.</div>`;
+}
+export function grafiekKlik(id, r, dec) {
+  const g = $('#' + id); if (!g) return; const s = schaal(r, dec);
+  const kies = e => { const b = g.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 400, q = r.reduce((a, c) => Math.abs(s.X(c) - x) < Math.abs(s.X(a) - x) ? c : a); g.querySelector('circle').setAttribute('cx', s.X(q)); g.querySelector('circle').setAttribute('cy', s.Y(q.y)); $(`#${id}t`).innerHTML = `<b class="num" style="color:var(--tekst)">${nl(q.y, dec)}</b> ${esc(q.tekst)}`; };
+  g.addEventListener('pointerdown', kies); g.addEventListener('pointermove', e => { if (e.buttons) kies(e); });
+}
+
+// ---------- Openingen ----------
+export async function toonOpeningen() {
+  const mij = ++S.beurt; nav(null); S.acties.terug = terug('#/oefenen');
+  app.innerHTML = `<div class="blad">${kop('Openingstrainer')}<div class="leeg" id="ob" role="status">Je openingen opzoeken…</div></div>`;
+  const ps = await metTheorie(await alles('partijen'), v => { if ($('#ob')) $('#ob').textContent = `Je openingen opzoeken… ${pct(v)}`; }); if (mij !== S.beurt) return;
+  const l = openingLijst(ps), deel = k => l.filter(o => o.kleur === k).slice(0, 12);
+  app.innerHTML = `<div class="blad">${kop('Openingstrainer')}${l.length ? `<p class="zacht">Kies een opening. Je tegenstander volgt de theorie en speelt vaker de zetten die jij in je partijen tegenkomt.</p>${[['w', 'Met wit'], ['b', 'Met zwart']].map(([k, n]) => deel(k).length ? `<h2>${n}</h2>${deel(k).map(o => `<button class="rij" data-doe="kies" data-w="${k}/${encodeURIComponent(o.fam)}"><span class="mid"><b>${esc(o.fam)}</b><span class="zacht klein">${o.n} ${o.n === 1 ? 'partij' : 'partijen'}${o.gemZet ? `, je wijkt af rond zet ${Math.round(o.gemZet)}` : ''}</span></span><span class="rechts num">${pct(o.score)}</span></button>`).join('')}` : '').join('')}` : '<div class="leeg">Nog geen partijen gevonden. Haal eerst je partijen op.</div>'}</div>`;
+  S.acties.kies = w => ga('#/opening/' + w);
+}
+let lijnen; const theorieData = async () => lijnen ||= (await import('../data/theorie.js')).default;
+
+export async function toonTrainer(kleur, fam) {
+  const mij = ++S.beurt; nav(null); S.acties.terug = terug('#/openingen');
+  const [data, ps] = await Promise.all([theorieData(), alles('partijen')]); await metTheorie(ps); if (mij !== S.beurt) return;
+  const b = boom(data, fam), eigen = ps.filter(p => p.kleur === kleur && p.th?.fam === fam), o = openingLijst(eigen)[0], kant = kleur === 'w' ? 'white' : 'black';
+  const vaak = {}; eigen.forEach(p => p.th.uci.forEach((_, i) => { const k = p.th.uci.slice(0, i + 1).join(' '); vaak[k] = (vaak[k] || 0) + 1; }));
+  if (b.size < 2) { app.innerHTML = `<div class="blad">${kop(esc(fam))}<div class="leeg">Voor deze opening zijn geen lijnen gevonden.</div></div>`; return; }
+  const v = o?.vaak, basis = S.opruimen.length;
+  function start() {
+    while (S.opruimen.length > basis) S.opruimen.pop()();
+    let c = new Chess(), pad = '', naam = fam, fouten = 0, goed = 0, mis = 0, bezig = true; const loop = {}; const mijnLoop = S.loop = loop, leeft = () => mij === S.beurt && S.loop === mijnLoop;
+    app.innerHTML = `<div class="blad smal">${kop(esc(fam))}</div><div class="bordrij"><div class="bord"><div id="b"></div></div></div><div class="uit"><p id="on" class="zacht klein"></p><div id="uit" aria-live="polite"></div>${v ? `<div class="beter"><p><b>Hier ging je zelf van de theorie af</b></p><p class="zacht">${v.n === 1 ? 'Eén keer' : v.n + ' keer'} speelde je op zet ${v.zet} ${fig(v.san)}. Theorie is ${theorieZetten(v.fen).slice(0, 4).map(x => fig(x.san)).join(', ')}.</p><button class="knop stil" data-doe="toonaf">Laat zien op het bord</button></div>` : ''}</div>`;
+    const bord = maakBord($('#b'), { orientation: kant, fen: c.fen(), movable: { free: false, color: undefined, dests: new Map(), showDests: true, events: { after: probeer } }, premovable: { enabled: false } });
+    const zeg = (h, k = '') => { if ($('#uit')) $('#uit').innerHTML = h + k; };
+    const kinderen = () => [...(b.get(pad)?.kinderen || [])];
+    const stand = lm => { const mijn = c.turn() === kleur && !bezig; bord.set({ fen: c.fen(), turnColor: beurtVan(c.fen()), lastMove: lm, check: c.isCheck(), movable: { color: mijn ? kant : undefined, dests: mijn ? doelen(c) : new Map() } }); $('#on').textContent = naam; };
+    const door = (m, uci) => { pad += (pad && ' ') + uci; naam = b.get(pad)?.naam || naam; stand([m.from, m.to]); };
+    async function verder() {
+      if (!leeft()) return; const k = kinderen();
+      if (!k.length) { bezig = true; stand(); return zeg(`<p class="goed" style="font-size:18px"><b>Einde van deze lijn.</b></p><p>${goed} ${goed === 1 ? 'zet' : 'zetten'} gespeeld, ${fouten ? `${fouten} keer mis.` : 'zonder fout.'}</p>`, '<div class="knoppen"><button class="knop" data-doe="nog">Nog een lijn</button></div>'); }
+      if (c.turn() === kleur) { bezig = false; mis = 0; stand(); bord.setAutoShapes([]); return zeg('<p style="font-size:18px"><b>Jij bent aan zet.</b> Welke zet hoort hier?</p>', '<div class="knoppen"><button class="knop stil" data-doe="toon">Toon theoriezet</button></div>'); }
+      bezig = true; zeg('<p class="zacht">Je tegenstander speelt…</p>'); await wacht(550); if (!leeft()) return;
+      const g = k.map(([u, n]) => 1 + Math.sqrt(n) + 6 * (vaak[pad + (pad && ' ') + u] || 0)); let r = Math.random() * g.reduce((x, y) => x + y, 0); const u = k.find((_, i) => (r -= g[i]) <= 0)?.[0] || k[0][0];
+      const m = zetIn(c, u.slice(0, 2), u.slice(2, 4), u[4]); door(m, u); verder();
+    }
+    async function probeer(van, naar) {
+      const voor = c.fen(), m = zetIn(c, van, naar), u = uciVan(m);
+      if (b.get(pad)?.kinderen.has(u)) { goed++; bezig = true; bord.setAutoShapes([]); door(m, u); return verder(); }
+      const ook = opening(m.after); fouten += ook == null && !mis ? 1 : 0; mis++; bezig = true; stand([van, naar]);
+      zeg(`<p style="font-size:18px" class="${ook == null ? 'mis' : ''}"><b>${ook == null ? 'Dit is geen theoriezet.' : 'Ook theorie, maar niet deze opening.'}</b></p><p class="zacht">${ook ? esc(ook.split('|')[1]) + '. ' : ''}Probeer een andere zet.</p>`, '<div class="knoppen"><button class="knop stil" data-doe="toon">Toon theoriezet</button></div>');
+      await wacht(900); if (!leeft()) return; c = new Chess(voor); bezig = false; stand(); if (mis >= 2) wijs();
+    }
+    const wijs = () => bord.setAutoShapes(kinderen().sort((x, y) => y[1] - x[1]).slice(0, 4).map(([u]) => pijl(u)));
+    Object.assign(S.acties, { nog: start, toon: () => { if (bezig) return; if (!mis) { fouten++; mis = 1; } wijs(); },
+      toonaf: () => { S.loop = null; bezig = true; bord.set({ fen: v.fen, lastMove: undefined, check: false, turnColor: beurtVan(v.fen), movable: { color: undefined, dests: new Map() } }); bord.setAutoShapes([...theorieZetten(v.fen).slice(0, 4).map(x => pijl(x.uci)), pijl(v.uci, 'red')]); $('#on').textContent = ''; zeg('<p>Rood is jouw zet, groen is de theorie.</p>', '<div class="knoppen"><button class="knop" data-doe="nog">Oefen deze opening</button></div>'); scrollTo(0, 0); } });
+    stand(); verder();
+  }
+  start();
+}
+
+// ---------- Uitspelen ----------
+const NIVEAUS = [['Beginner', 0, 2000], ['Makkelijk', 3, 8000], ['Gemiddeld', 8, 25000], ['Sterk', 14, 80000], ['Vol', 20, 200000]];
+export async function toonSpel(id, ply) {
+  const mij = ++S.beurt; nav(null); S.acties.terug = terug('#/partijen');
+  const [p, r] = await Promise.all([haal('partijen', id), haal('reviews', id)]); if (mij !== S.beurt) return;
+  if (!p || !r) { app.innerHTML = '<div class="blad leeg">Deze partij is niet gevonden.</div>'; return; }
+  const begin = ply ? r.zetten[ply - 1].fen : r.start, ik = p.kleur, kant = ik === 'w' ? 'white' : 'black';
+  let c = new Chess(begin), niveau = inst.lees('niveau', 2), denkt = false, ronde = 0, klaar = false;
+  S.opruimen.push(() => { ronde++; browserPool().then(x => x.leeg()).catch(() => {}); });
+  app.innerHTML = `<div class="blad smal">${kop('Uitspelen')}</div><div class="bordrij"><div class="meter ${kant === 'black' ? 'om' : ''}"><i id="mt"></i></div><div class="bord"><div id="b"></div></div></div><div class="uit"><div id="uit" aria-live="polite" style="min-height:62px"></div><div class="knoppen"><button class="knop stil" data-doe="terugzet">Zet terug</button><button class="knop stil" data-doe="opnieuw">Opnieuw</button></div><h2>Niveau van Stockfish</h2><div class="niveau" id="nv"></div></div>`;
+  const bord = maakBord($('#b'), { orientation: kant, fen: begin, movable: { free: false, color: undefined, showDests: true, events: { after: speel } }, premovable: { enabled: false } });
+  const zeg = h => { if ($('#uit')) $('#uit').innerHTML = h; };
+  const stand = lm => { const mijn = c.turn() === ik && !denkt && !klaar; bord.set({ fen: c.fen(), turnColor: beurtVan(c.fen()), lastMove: lm, check: c.isCheck(), movable: { color: mijn ? kant : undefined, dests: mijn ? doelen(c) : new Map() } }); };
+  const knoppen = () => { $('#nv').innerHTML = NIVEAUS.map(([n], i) => `<button class="chip ${i === niveau ? 'aan' : ''}" aria-pressed="${i === niveau}" data-doe="nivo" data-w="${i}" aria-label="${n}">${i + 1}</button>`).join(''); };
+  const beginK = kans(r.evals[ply].lijnen[0]), mijnBegin = begin.split(' ')[1] === ik ? beginK : 1 - beginK;
+  const oordeel = k => k > 0.85 ? 'Je staat gewonnen.' : k > 0.62 ? 'Je staat beter.' : k > 0.38 ? 'De stelling is ongeveer gelijk.' : k > 0.15 ? 'Je staat minder.' : 'Je staat verloren.';
+  function afgelopen() {
+    if (!c.isGameOver()) return false; klaar = true; stand();
+    const mat = c.isCheckmate(), win = mat && c.turn() !== ik;
+    zeg(`<p style="font-size:18px" class="${win ? 'goed' : mat ? 'mis' : ''}"><b>${win ? 'Schaakmat, je wint!' : mat ? 'Schaakmat, Stockfish wint.' : c.isStalemate() ? 'Remise door pat.' : 'Remise.'}</b></p>${win ? '<p class="zacht">Probeer het ook eens op een hoger niveau.</p>' : ''}`);
+    $('#mt').style.height = (mat ? (c.turn() === 'w' ? 0 : 100) : 50) + '%'; return true;
+  }
+  async function meet(nr) {
+    const fen = c.fen(), e = await (await browserPool()).eval(fen, { nodes: 60000, multipv: 1 }); if (nr !== ronde || c.fen() !== fen) return null;
+    const k = kans(e.lijnen[0]), wit = c.turn() === 'w' ? k : 1 - k; $('#mt').style.height = wit * 100 + '%'; return ik === 'w' ? wit : 1 - wit;
+  }
+  async function beurt() {
+    const nr = ++ronde; if (afgelopen()) return;
+    try {
+      if (c.turn() !== ik) {
+        denkt = true; stand(laatste()); zeg('<p class="zacht">Stockfish denkt na…</p>');
+        const [, vaardig, nodes] = NIVEAUS[niveau], [e] = await Promise.all([(await browserPool()).eval(c.fen(), { nodes, multipv: 1, niveau: vaardig }), wacht(500)]); if (nr !== ronde) return;
+        denkt = false; const u = e.zet, m = zetIn(c, u.slice(0, 2), u.slice(2, 4), u[4]); stand([m.from, m.to]); if (afgelopen()) return;
+        zeg(`<p style="font-size:18px"><b>Stockfish speelt ${fig(m.san)}.</b> Jij bent aan zet.</p>`);
+      } else { stand(laatste()); zeg('<p style="font-size:18px"><b>Jij bent aan zet.</b></p>'); }
+      const k = await meet(nr); if (k != null && nr === ronde) $('#uit').insertAdjacentHTML('beforeend', `<p class="zacht">${oordeel(k)}${c.history().length > 3 && Math.abs(k - mijnBegin) > 0.12 ? (k > mijnBegin ? ' Dat is beter dan aan het begin.' : ' Dat is minder dan aan het begin.') : ''}</p>`);
+    } catch (e) { if (nr === ronde && e.message !== 'gestopt') { denkt = false; zeg(`<p>${esc(e.message)}</p>`); } }
+  }
+  const laatste = () => { const m = c.history({ verbose: true }).at(-1); return m ? [m.from, m.to] : undefined; };
+  function speel(van, naar) { zetIn(c, van, naar); stand([van, naar]); beurt(); }
+  Object.assign(S.acties, { terugzet: () => { if (!c.history().length) return meld('Je staat al aan het begin'); denkt = klaar = false; c.undo(); if (c.turn() !== ik && c.history().length) c.undo(); beurt(); },
+    opnieuw: () => { denkt = klaar = false; c = new Chess(begin); beurt(); }, nivo: w => { niveau = +w; inst.zet('niveau', niveau); knoppen(); meld('Niveau ' + (niveau + 1) + ': ' + NIVEAUS[niveau][0]); } });
+  knoppen(); beurt();
+}
+
+// ---------- Weekoverzicht ----------
+export async function toonWeek(terugW, reviewReeks) {
+  const mij = ++S.beurt; nav(null); S.acties.terug = terug('#/statistieken');
+  const [ps, rs] = await Promise.all([alles('partijen'), alles('reviews')]); if (mij !== S.beurt) return;
+  const rev = new Map(rs.map(r => [r.id, r])), start = weekStart(new Date(), -terugW), nu = week(ps, rev, start), vorig = week(ps, rev, weekStart(start, -1));
+  const f = d => d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long' }), zondag = new Date(start); zondag.setDate(zondag.getDate() + 6);
+  const { beter, slechter, op } = vergelijk(nu, vorig, k => KLASSE[k] || k), nog = nu.ps.filter(p => !rev.has(p.id)).reverse();
+  const lijst = (t, l) => l.length ? `<h2>${t}</h2><ul>${l.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  const eerste = ps.length ? Math.min(...ps.map(p => p.eind)) * 1000 : Date.now();
+  app.innerHTML = `<div class="blad">${kop('Weekoverzicht')}<div style="display:flex;align-items:center"><button class="icoon" data-doe="ouder" aria-label="Vorige week" ${+start <= eerste ? 'disabled style="opacity:.3"' : ''}>${icoon('terug')}</button><div style="flex:1;text-align:center"><b>${terugW === 0 ? 'Deze week' : terugW === 1 ? 'Vorige week' : `${terugW} weken geleden`}</b><div class="zacht klein">${f(start)} t/m ${f(zondag)}</div></div><button class="icoon" data-doe="nieuwer" aria-label="Volgende week" ${terugW ? '' : 'disabled style="opacity:.3"'}>${icoon('volgend')}</button></div>
+    ${!nu.n ? '<div class="leeg">Geen partijen in deze week.</div>' : `<div class="duo" style="margin-top:12px"><div class="vlak"><div class="zacht klein">Partijen</div><div class="groot num">${nu.n}</div><div class="zacht klein num">${nu.w} winst, ${nu.r} remise, ${nu.v} verlies</div></div><div class="vlak"><div class="zacht klein">Nauwkeurigheid</div><div class="groot num">${nl(nu.acc)}</div><div class="zacht klein">uit ${nu.beoordeeld} ${nu.beoordeeld === 1 ? 'review' : 'reviews'}</div></div></div>
+    ${nog.length ? `<div class="vlak" style="margin-top:12px" id="reeks"><p>${nog.length === 1 ? 'Eén partij is' : `${nog.length} partijen zijn`} nog niet gereviewd. Met reviews wordt dit overzicht vollediger.</p><button class="knop stil" data-doe="reeks">Review ${nog.length > 10 ? 'de laatste 10' : 'deze week'}</button></div>` : ''}
+    ${lijst('Wat ging beter', beter)}${lijst('Wat ging slechter', slechter)}${!beter.length && !slechter.length ? `<p class="zacht" style="margin-top:20px">${vorig.n ? 'Geen duidelijke verschillen met de week ervoor.' : 'De week ervoor speelde je niet, dus er is niets om mee te vergelijken.'}</p>` : ''}
+    ${op.length ? `<h2>Waar je op moet letten</h2><ul>${op.map(x => `<li>${esc(x.tekst)}</li>`).join('')}</ul>${op[0].thema ? `<div class="knoppen"><button class="knop" data-doe="thema" data-w="${op[0].thema}">Dit thema oefenen</button></div>` : ''}` : ''}`}</div>`;
+  const naar = w => history.replaceState(null, '', '#/week/' + w) ?? toonWeek(w, reviewReeks);
+  Object.assign(S.acties, { ouder: () => naar(terugW + 1), nieuwer: () => naar(terugW - 1), reeks: () => reviewReeks(nog.slice(0, 10)), thema: t => ga('#/oefen/thema/' + t) });
+}

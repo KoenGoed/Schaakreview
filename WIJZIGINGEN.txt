@@ -1,1 +1,7 @@
-Eerste versie: partijen ophalen, reviewen, oefenen en statistieken.
+Eerste versie, met alles erin:
+- Je chess.com-partijen, met review en uitleg per zet
+- Oefenen met je eigen fouten; foute oefeningen komen terug
+- Training van vandaag, met reeks en herinnering (zet je aan bij Instellingen)
+- Openingstrainer
+- Uitspelen tegen Stockfish
+- Tijdgebruik, ratinggrafiek en weekoverzicht

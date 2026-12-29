@@ -1,5 +1,6 @@
 package nl.koen.schaakreview
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -8,6 +9,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -42,6 +45,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WebView.setWebContentsDebuggingEnabled(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         web = WebView(this)
         web.setBackgroundColor(0xFF15181B.toInt())
         web.settings.javaScriptEnabled = true
@@ -53,12 +57,28 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(Telefoon(), "Telefoon")
         web.webViewClient = Lader()
         setContentView(web)
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START)
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START + scherm(intent))
 
         val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloadKlaar, filter, Context.RECEIVER_EXPORTED)
         else registerReceiver(downloadKlaar, filter)
         zoekUpdate()
+    }
+
+    /** Een tik op de melding opent meteen het oefenscherm. */
+    private fun scherm(i: Intent?) = if (i?.getStringExtra("scherm") == "oefenen") "#/oefenen" else ""
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (scherm(intent).isNotEmpty()) web.evaluateJavascript("location.hash='#/oefenen'", null)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, namen: Array<out String>, uitslag: IntArray) {
+        super.onRequestPermissionsResult(code, namen, uitslag)
+        if (code == 7 && uitslag.isNotEmpty() && uitslag[0] != PackageManager.PERMISSION_GRANTED) {
+            Herinnering.zet(this, false, "19:00")
+            web.evaluateJavascript("window.meldingGeweigerd && meldingGeweigerd()", null)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -84,6 +104,17 @@ class MainActivity : Activity() {
             if (aan) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+
+        @JavascriptInterface
+        fun herinnering(aan: Boolean, tijd: String) = runOnUiThread {
+            Herinnering.zet(this@MainActivity, aan, tijd)
+            if (aan && Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
+
+        @JavascriptInterface
+        fun trainingKlaar(dag: String) = Herinnering.klaar(this@MainActivity, dag)
     }
 
     private inner class Lader : WebViewClient() {

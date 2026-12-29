@@ -24,7 +24,7 @@ export function bereken(partijen, reviews) {
   }
   metAcc.forEach(p => rev.get(p.id).fouten.forEach(f => { themas[f.thema] = (themas[f.thema] || 0) + 1; }));
   const op = {};
-  partijen.forEach(p => { const k = p.kleur + familie(p.opening); (op[k] ||= { naam: familie(p.opening), kleur: p.kleur, n: 0, punten: 0, acc: [] }).n++; op[k].punten += p.uitslag === 'w' ? 1 : p.uitslag === 'r' ? 0.5 : 0; if (acc(p) != null) op[k].acc.push(acc(p)); });
+  partijen.forEach(p => { const nm = p.th?.fam || familie(p.opening), k = p.kleur + nm; (op[k] ||= { naam: nm, kleur: p.kleur, n: 0, punten: 0, acc: [] }).n++; op[k].punten += p.uitslag === 'w' ? 1 : p.uitslag === 'r' ? 0.5 : 0; if (acc(p) != null) op[k].acc.push(acc(p)); });
   const openingen = Object.values(op).map(o => ({ ...o, score: o.punten / o.n, acc: gem(o.acc) })).sort((a, b) => b.n - a.n);
   return { n: partijen.length, w: tel('w'), r: tel('r'), v: tel('v'), acc: gem(metAcc.map(acc)), reeks: metAcc.map(p => ({ p, acc: acc(p) })), fasen, themas, openingen, beoordeeld: metAcc.length };
 }

@@ -19,7 +19,7 @@ export const LABELS = {
 export const SLECHT = ['onnauwkeurig', 'fout', 'gemist', 'blunder'];
 
 const epd = fen => fen.split(' ').slice(0, 4).join(' ');
-export const opening = fen => openings[epd(fen)] || null;
+export const opening = fen => openings[epd(fen)] ?? null;
 
 /** Winstkans 0..1 voor de speler aan zet (formule van Lichess). */
 export function kans(s) {
@@ -120,7 +120,7 @@ export function beoordeel(partij, evals) {
     c.move({ from: z.van, to: z.naar, promotion: z.uci[4] });
     const naam = opening(z.fen);
     if (naam) openingNaam = naam;
-    if (inBoek && !naam) inBoek = false;
+    if (inBoek && naam == null) inBoek = false;
     let label;
     if (inBoek && verlies < 0.10) { label = 'boek'; }
     else if (wettig === 1) { label = 'gedwongen'; verlies = 0; }
