@@ -278,6 +278,7 @@ function toonRoute() {
   return Promise.resolve(f()).catch(e => { console.error(e); app.innerHTML = `<div class="blad leeg">Er ging iets mis: ${esc(e.message)}</div>`; });
 }
 addEventListener('hashchange', toonRoute);
+window.terugknop = () => { if (/^(#\/(partijen)?)?$/.test(location.hash)) return false; history.length > 1 ? history.back() : ga('#/partijen'); return true; };
 window.meldingGeweigerd = () => { inst.zet('herinnering', { ...inst.lees('herinnering', { tijd: '19:00' }), aan: false }); meld('Meldingen staan uit voor deze app'); if (location.hash === '#/instellingen') toonInstellingen(); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(false); });
 await toonRoute(); sync(false);

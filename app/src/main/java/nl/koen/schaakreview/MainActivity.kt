@@ -94,7 +94,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+        // De app weet zelf waar terug naartoe gaat; op het beginscherm sluit hij.
+        web.evaluateJavascript("window.terugknop ? terugknop() : false") { if (it != "true") finish() }
     }
 
     inner class Telefoon {

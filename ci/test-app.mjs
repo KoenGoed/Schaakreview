@@ -5,6 +5,7 @@ let fouten = 0; const zeg = (t, ok = true) => { if (!ok) fouten++; console.log(`
 const doel = (await (await fetch('http://127.0.0.1:9222/json')).json()).find(x => x.url.includes('appassets')), ws = new WebSocket(doel.webSocketDebuggerUrl), open = new Map(); let nr = 0;
 await new Promise((ok, nee) => { ws.onopen = ok; ws.onerror = nee; });
 ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) open.get(m.id)?.(m); else if (m.method === 'Runtime.exceptionThrown') zeg('JS: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).slice(0, 300), false); };
+ws.onclose = () => { zeg('App is gesloten tijdens de test', false); process.exit(1); };
 const stuur = (method, params = {}) => new Promise(ok => { open.set(++nr, ok); ws.send(JSON.stringify({ id: nr, method, params })); });
 const js = async s => { const r = (await stuur('Runtime.evaluate', { expression: `(async()=>{${s}})()`, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || 'js'); return r.result.value; };
 const tot = async (s, sec) => { for (let i = 0; i < sec * 2; i++) { if (await js(`return !!(${s})`)) return true; await slaap(500); } return false; };
